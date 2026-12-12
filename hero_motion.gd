@@ -2,13 +2,13 @@ extends Node3D
 enum {LIU,GUAN,ZHANG,ENEMY,ZHAO}
 enum {YAW,BOW,BANK,ARC,LIFT,STEP,LEFT_ARC,LEFT_LIFT}
 const COLORS:=[Color("50caff"),Color("33fdbd"),Color("ff7038"),Color("ff4028"),Color("9baaff")]
-const LENGTH:=[1.54,2.51,2.58,2.46,2.69]
+const LENGTH:=[1.78,2.92,3.05,2.46,2.69]
 const TEMPO:=[
-	[0.18,0.21,0.248,0.18,0.255,0.246,0.21,0.278,0.245,0.09,0.17,0.22],
-	[0.203,0.179,0.268,0.189,0.261,0.246,0.207,0.22,0.282,0.09,0.176,0.18],
-	[0.261,0.216,0.285,0.297,0.275,0.244,0.29,0.22,0.291,0.09,0.211,0.286],
-	[0.21,0.21,0.21,0.21,0.255,0.255,0.255,0.255,0.255,0.09,0.18,0.22],
-	[0.254,0.208,0.264,0.195,0.282,0.192,0.277,0.22,0.25,0.09,0.18,0.204]
+	[0.18,0.21,0.248,0.18,0.255,0.246,0.21,0.278,0.245,0.09,0.17,0.22,0.16,0.18,0.2,0.14,0.12,0.15],
+	[0.203,0.179,0.268,0.189,0.261,0.246,0.207,0.22,0.282,0.09,0.176,0.18,0.17,0.19,0.22,0.15,0.12,0.16],
+	[0.261,0.216,0.285,0.297,0.275,0.244,0.29,0.22,0.291,0.09,0.211,0.286,0.19,0.21,0.24,0.16,0.13,0.17],
+	[0.21,0.21,0.21,0.21,0.255,0.255,0.255,0.255,0.255,0.09,0.18,0.22,0.18,0.18,0.18,0.15,0.12,0.15],
+	[0.254,0.208,0.264,0.195,0.282,0.192,0.277,0.22,0.25,0.09,0.18,0.204,0.18,0.2,0.22,0.15,0.12,0.16]
 ]
 # 每行六轨：胸转、俯仰、侧倾、道具横角、仰角、步法；刘备另有左手两轨。
 # 角度轨三值为蓄势、亮相、随动。步法三值为领步、腾空、回旋。序：四轻、直重、四派生、弹反、反击、无双。
@@ -24,7 +24,13 @@ const WINGS:=[
 	[Vector3(60,-12,-80),Vector3(18,-32,-41),Vector3(19,-4,-20),Vector3(14,-20,63),Vector3(73,25,-32),Vector3(0.33,0.63,-1),Vector3(-21,14,-11),Vector3(61,-8,-15)],
 	[Vector3(-28,6,35),Vector3(-14,-6,11),Vector3(17,-8,-12),Vector3(-44,10,82),Vector3(34,42,13),Vector3(-0.2,0,0),Vector3(47,-15,-102),Vector3(50,15,28)],
 	[Vector3(-39,5,55),Vector3(-12,-27,-16),Vector3(7,12,-12),Vector3(-12,-14,113),Vector3(65,15,-13),Vector3(0.44,0.15,0),Vector3(23,24,-109),Vector3(-8,1,51)],
-	[Vector3(-62,12,63),Vector3(-19,8,-23),Vector3(25,-17,22),Vector3(-34,29,118),Vector3(-11,28,-2),Vector3(-0.31,0.77,2),Vector3(38,-7,-117),Vector3(55,-10,24)]
+	[Vector3(-62,12,63),Vector3(-19,8,-23),Vector3(25,-17,22),Vector3(-34,29,118),Vector3(-11,28,-2),Vector3(-0.31,0.77,2),Vector3(38,-7,-117),Vector3(55,-10,24)],
+	[Vector3(-88,22,128),Vector3(-8,-22,-18),Vector3(28,-14,-24),Vector3(132,42,-58),Vector3(62,18,-28),Vector3(0.34,0.12,1),Vector3(-48,-96,-148),Vector3(58,22,18)],
+	[Vector3(74,-28,-102),Vector3(-22,-16,12),Vector3(-24,18,16),Vector3(28,138,96),Vector3(48,-8,22),Vector3(-0.4,0.2,0),Vector3(-110,-18,24),Vector3(-22,14,72)],
+	[Vector3(-54,18,96),Vector3(12,-36,-48),Vector3(22,-12,-20),Vector3(118,-28,-62),Vector3(86,12,-34),Vector3(0.48,0.55,2),Vector3(18,-42,-128),Vector3(66,28,-18)],
+	[Vector3(36,-18,-44),Vector3(-28,-22,8),Vector3(-16,12,18),Vector3(22,-18,118),Vector3(58,24,-16),Vector3(-0.18,0.42,0),Vector3(-88,-8,-36),Vector3(42,16,28)],
+	[Vector3(-42,8,58),Vector3(34,-48,-62),Vector3(18,-8,-14),Vector3(96,18,-44),Vector3(98,-22,-28),Vector3(0.12,0.88,0),Vector3(-36,12,-22),Vector3(48,-6,-18)],
+	[Vector3(22,-12,-28),Vector3(-18,-8,14),Vector3(12,-16,8),Vector3(64,28,72),Vector3(28,8,-12),Vector3(0.2,0.35,0),Vector3(-54,-18,-64),Vector3(36,12,16)]
 ]
 const MOON:=[
 	[Vector3(-36,57,119),Vector3(2,-11,-15),Vector3(-8,7,17),Vector3(109,52,34),Vector3(13,3,-9),Vector3(-0.26,0,0)],
@@ -38,7 +44,13 @@ const MOON:=[
 	[Vector3(-41,42,65),Vector3(22,-24,-43),Vector3(-13,9,-17),Vector3(79,44,51),Vector3(76,6,-18),Vector3(-0.4,0.52,0)],
 	[Vector3(8,45,77),Vector3(-17,-3,8),Vector3(17,0,-17),Vector3(88,97,115),Vector3(6,27,51),Vector3(0.17,0,0)],
 	[Vector3(102,51,-21),Vector3(3,-21,-8),Vector3(-17,14,16),Vector3(38,44,108),Vector3(39,-6,-13),Vector3(-0.39,0,0)],
-	[Vector3(-87,66,117),Vector3(-26,4,-19),Vector3(-19,17,8),Vector3(87,62,70),Vector3(-8,9,37),Vector3(0.34,0.31,1)]
+	[Vector3(-87,66,117),Vector3(-26,4,-19),Vector3(-19,17,8),Vector3(87,62,70),Vector3(-8,9,37),Vector3(0.34,0.31,1)],
+	[Vector3(-48,72,142),Vector3(-6,-18,-22),Vector3(-18,14,22),Vector3(128,68,28),Vector3(22,8,-14),Vector3(-0.32,0.1,0)],
+	[Vector3(148,58,-52),Vector3(-24,-26,12),Vector3(18,-22,-16),Vector3(42,78,138),Vector3(-18,12,56),Vector3(0.44,0.18,1)],
+	[Vector3(-62,48,88),Vector3(28,-36,-54),Vector3(-16,12,-22),Vector3(96,52,44),Vector3(88,10,-24),Vector3(-0.48,0.62,0)],
+	[Vector3(28,52,66),Vector3(-22,-14,10),Vector3(14,-8,-12),Vector3(72,48,98),Vector3(52,18,-8),Vector3(-0.22,0.38,0)],
+	[Vector3(-36,40,58),Vector3(38,-52,-68),Vector3(-12,8,10),Vector3(108,44,36),Vector3(96,-28,-18),Vector3(0.16,0.92,0)],
+	[Vector3(18,36,48),Vector3(-14,-10,8),Vector3(10,-12,6),Vector3(84,56,62),Vector3(24,6,-10),Vector3(0.18,0.28,0)]
 ]
 const THUNDER:=[
 	[Vector3(-9,68,38),Vector3(-7,-28,-19),Vector3(17,-8,3),Vector3(94,57,77),Vector3(21,3,1),Vector3(0.38,0,0)],
@@ -52,7 +64,13 @@ const THUNDER:=[
 	[Vector3(31,68,33),Vector3(25,-35,-47),Vector3(-18,11,-4),Vector3(89,64,88),Vector3(79,-16,-6),Vector3(0.37,0.68,0)],
 	[Vector3(-20,16,45),Vector3(-27,-36,-9),Vector3(9,-13,17),Vector3(112,94,68),Vector3(12,-8,23),Vector3(-0.29,0,0)],
 	[Vector3(4,53,78),Vector3(-24,-15,16),Vector3(-12,24,-8),Vector3(109,58,42),Vector3(-9,8,65),Vector3(0.33,0.25,0)],
-	[Vector3(-32,71,15),Vector3(24,-39,-21),Vector3(21,-14,18),Vector3(83,61,100),Vector3(74,-9,23),Vector3(0.39,0.91,0)]
+	[Vector3(-32,71,15),Vector3(24,-39,-21),Vector3(21,-14,18),Vector3(83,61,100),Vector3(74,-9,23),Vector3(0.39,0.91,0)],
+	[Vector3(-18,84,52),Vector3(-12,-34,-24),Vector3(24,-12,8),Vector3(118,72,88),Vector3(34,6,4),Vector3(0.46,0.14,0)],
+	[Vector3(132,48,-36),Vector3(-32,-18,-12),Vector3(16,-24,-14),Vector3(28,68,122),Vector3(-14,-6,32),Vector3(-0.42,0.2,1)],
+	[Vector3(-48,42,78),Vector3(28,-42,-58),Vector3(26,-22,4),Vector3(112,52,48),Vector3(92,-14,-16),Vector3(-0.4,0.7,0)],
+	[Vector3(22,48,72),Vector3(-28,-18,12),Vector3(-18,16,10),Vector3(88,54,64),Vector3(44,12,18),Vector3(0.26,0.4,0)],
+	[Vector3(-28,28,42),Vector3(42,-56,-48),Vector3(18,-16,12),Vector3(96,48,72),Vector3(102,-24,-8),Vector3(0.22,0.96,0)],
+	[Vector3(12,36,28),Vector3(-16,-12,10),Vector3(14,-10,8),Vector3(76,48,68),Vector3(28,4,6),Vector3(0.24,0.32,0)]
 ]
 const CLOUD:=[
 	[Vector3(16,59,45),Vector3(6,-17,-4),Vector3(-14,6,18),Vector3(81,56,77),Vector3(-12,2,23),Vector3(-0.4,0,0)],
@@ -66,7 +84,13 @@ const CLOUD:=[
 	[Vector3(9,64,38),Vector3(-32,-11,11),Vector3(-11,8,19),Vector3(79,61,87),Vector3(-3,6,49),Vector3(-0.47,0.35,-1)],
 	[Vector3(29,67,88),Vector3(-8,9,17),Vector3(-18,23,9),Vector3(101,91,43),Vector3(68,37,9),Vector3(0.19,0.14,0)],
 	[Vector3(121,57,-19),Vector3(-21,-9,6),Vector3(-23,7,19),Vector3(41,61,86),Vector3(-8,12,33),Vector3(-0.32,0.34,-1)],
-	[Vector3(84,54,-36),Vector3(-31,-13,16),Vector3(-26,28,-14),Vector3(41,49,96),Vector3(-10,11,56),Vector3(-0.26,1.01,-2)]
+	[Vector3(84,54,-36),Vector3(-31,-13,16),Vector3(-26,28,-14),Vector3(41,49,96),Vector3(-10,11,56),Vector3(-0.26,1.01,-2)],
+	[Vector3(28,72,58),Vector3(-8,-22,-10),Vector3(-18,10,16),Vector3(96,64,82),Vector3(-8,8,28),Vector3(-0.36,0.12,0)],
+	[Vector3(-58,54,118),Vector3(-22,-12,12),Vector3(18,18,-8),Vector3(108,66,48),Vector3(12,14,54),Vector3(0.34,0.18,1)],
+	[Vector3(108,58,-22),Vector3(12,-32,-28),Vector3(-24,14,-12),Vector3(52,54,102),Vector3(68,-10,-16),Vector3(-0.44,0.58,0)],
+	[Vector3(18,52,48),Vector3(-18,-14,8),Vector3(-12,10,14),Vector3(74,52,88),Vector3(36,10,18),Vector3(-0.24,0.36,0)],
+	[Vector3(-24,42,36),Vector3(36,-48,-42),Vector3(-14,12,10),Vector3(88,48,76),Vector3(94,-18,-10),Vector3(0.2,0.9,-1)],
+	[Vector3(16,40,32),Vector3(-12,-10,8),Vector3(-10,8,10),Vector3(68,46,70),Vector3(22,6,12),Vector3(0.18,0.28,0)]
 ]
 const SCORES:=[WINGS,MOON,THUNDER,MOON,CLOUD]
 class Frame:
@@ -160,6 +184,12 @@ func _slot(action:String,combo:int)->int:
 		"parry":return 9
 		"counter":return 10
 		"musou":return 11
+		"charge":
+			var stage:=combo-10 if combo>=10 else combo
+			return 11+clampi(stage,1,3)
+		"air":return 15
+		"dive":return 16
+		"land":return 17
 	return -1
 func _sample(t:float,run:float,action:String,p:float,slot:int)->Frame:
 	var f:=Frame.new()
@@ -219,17 +249,27 @@ func _sample(t:float,run:float,action:String,p:float,slot:int)->Frame:
 		if _kind==LIU:
 			var follow:=smoothstep(start+0.027,0.815-start,p)
 			left=left.lerp(Vector2(_track(score[LEFT_ARC],follow),_track(score[LEFT_LIFT],follow)),weight)
+			angles.x+=18*accent
+			turn+=0.55*accent*signf(score[YAW].z-score[YAW].x)
 		elif _kind==GUAN:
 			f.knee+=signf(foot.x)*0.11*sin(PI*smoothstep(0.04,0.34,p))
-		elif _kind==ZHANG and slot in [0,4,6]:
+			angles.y+=22*accent
+			yaw+=deg_to_rad(28*accent)
+			reach+=0.18*accent
+		elif _kind==ZHANG:
 			var rebound:=sin(PI*smoothstep(0.409,0.62,p))
-			lean+=0.291*rebound
-			angles.y+=14*rebound
+			lean+=0.34*rebound
+			angles.y+=22*rebound
+			f.wide+=0.12*weight
+			center.y+=0.08*accent
 		elif _kind==ZHAO and slot in [0,2,6,8]:
 			var flutter:=sin(TAU*smoothstep(0.403,0.732,p))
 			angles.x+=24*flutter
 			bank+=0.167*flutter
-		reach=weight*(0.36+0.64*accent)
+		reach=weight*(0.42+0.78*accent)
+		if slot>=12:
+			reach+=0.22*weight
+			wind+=0.35*accent
 		if special:
 			var finale:=sin(PI*smoothstep(0.52,0.925,p))
 			match _kind:
@@ -277,6 +317,13 @@ func _sample(t:float,run:float,action:String,p:float,slot:int)->Frame:
 		left=left.lerp(Vector2(-123,36),weight)
 		lag=weight*side*0.63
 		wind+=weight*0.91
+	elif action=="jump":
+		var hop:=sin(PI*clampf(p,0,1))
+		f.air=0.42*hop
+		lean-=0.28*hop
+		center.y+=0.18*hop
+		right=right.lerp(Vector2([68,96,74,80,90][_kind],[28,18,8,16,22][_kind]),hop)
+		left=left.lerp(Vector2(-72,24),hop)
 	f.turn=turn+facing*0.36
 	var rot:=Basis.from_euler(Vector3(lean,yaw+turn,bank))
 	var bulk:=1.108 if _kind==ZHANG else 1.0
@@ -419,17 +466,20 @@ func _band(path:Array[Transform3D],length:float,width:float,outer:Color,inner:Co
 func _light(path:Array[Transform3D],length:float,strength:float,wide:bool)->void:
 	var color:Color=COLORS[_kind]
 	var bright:=Color("fffbde") if _kind!=ZHAO else Color("e6ffff")
-	var width:=length*(0.49 if wide else 0.32)
+	var width:=length*(0.62 if wide else 0.38)
 	_band(path,length,width,Color(color,strength*0.95),Color(color,0.0))
-	_band(path,length+0.016,width*0.143,Color(bright,strength),Color(bright,0.73*strength))
-	_band(path,length*1.073,width*0.053,Color(color,strength),Color(color,0.15*strength))
+	_band(path,length+0.022,width*0.16,Color(bright,strength),Color(bright,0.73*strength))
+	_band(path,length*1.1,width*0.07,Color(color,strength),Color(color,0.15*strength))
+	if wide:
+		_band(path,length*1.16,width*0.09,Color(bright,strength*0.55),Color(color,0.0))
 func pose(t:float,run:float,action:String,progress:float,combo:int)->void:
 	var p:=clampf(progress,0,1)
 	var slot:=_slot(action,combo)
 	var special:=action=="musou"
 	var dodge:=action=="dodge"
 	_trail.clear_surfaces()
-	_ghost.visible=_kind!=ENEMY and (special or dodge or action=="counter") and p>0.13 and p<0.85
+	var afterimage:=special or dodge or action=="counter" or action=="dive" or action=="charge"
+	_ghost.visible=_kind!=ENEMY and afterimage and p>0.13 and p<0.85
 	if _ghost.visible:
 		var opacity:=smoothstep(0.13,0.27,p)*(1.0-smoothstep(0.62,0.85,p))
 		_tint.albedo_color=Color(COLORS[_kind],0.155*opacity)
@@ -441,20 +491,25 @@ func pose(t:float,run:float,action:String,progress:float,combo:int)->void:
 	if slot<0 or _kind==ENEMY:
 		return
 	# 按动画进度回采，命中停顿和低帧率不依赖上一帧缓存。
-	var start:=0.091 if special or action=="parry" else 0.21
-	var stop:=0.936 if special or absf(SCORES[_kind][slot][STEP].z)>0 else 0.76
+	var start:=0.091 if special or action=="parry" or action=="dive" else 0.21
+	var stop:=0.936 if special or action in ["dive","land","charge"] or absf(SCORES[_kind][slot][STEP].z)>0 else 0.76
 	if p<=start or p>=stop:
 		return
 	var strength:=smoothstep(start,start+0.13,p)*(1.0-smoothstep(stop-0.18,stop,p))
+	if action=="charge":
+		strength*=1.15+0.2*clampf(float(combo%10),1.0,3.0)
+	elif action in ["dive","land","air"]:
+		strength*=1.35
 	var right:Array[Transform3D]=[]
 	var left:Array[Transform3D]=[]
 	var begin:=maxf(start,p-(0.153 if special else 0.228))
-	var segments:=24 if slot>=4 or slot==3 else 16
+	var segments:=28 if slot>=4 or slot==3 or action in ["charge","dive","land"] else 18
 	for i in segments+1:
 		var f:=_sample(t,run,action,lerpf(begin,p,float(i)/segments),slot)
 		right.append(f.body*f.right)
 		if _kind==LIU:
 			left.append(f.body*f.left)
-	_light(right,LENGTH[_kind],strength,slot>=4)
+	var wide:=slot>=4 or action in ["charge","dive","land","air"]
+	_light(right,LENGTH[_kind]*(1.12 if wide else 1.0),strength,wide)
 	if _kind==LIU:
-		_light(left,1.706,strength,slot>=4)
+		_light(left,1.92,strength,wide)

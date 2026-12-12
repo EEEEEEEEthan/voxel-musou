@@ -160,9 +160,9 @@ func _menu():
 		text(g.Build.summary(g.data,g.general),783,605,18,WHITE,true)
 	if mode == "bindings":
 		if g.device == "gamepad":
-			text("左摇杆移动   ·   右摇杆镜头   ·   R3 锁定/解除   ·   LT 格挡   ·   键鼠输入切回键盘提示",87,663,15,MUTED)
+			text("左摇杆移动   ·   右摇杆镜头   ·   R3 锁定/解除   ·   A 跳跃   ·   长按轻重蓄力   ·   LT 格挡",87,663,15,MUTED)
 		else:
-			text("鼠标左 / 右键轻重攻   ·   中键锁定   ·   滚轮调距   ·   手柄输入会切换提示",87,663,15,MUTED)
+			text("鼠标左 / 右键轻重攻   ·   空格跳跃   ·   长按蓄力   ·   中键锁定   ·   滚轮调距",87,663,15,MUTED)
 	elif g.device == "gamepad":
 		text("↑ ↓  选择      A  确认"+("      B  返回" if not title else ""),88,668,17,MUTED)
 	else:
@@ -246,12 +246,26 @@ func _hud():
 			sub = "[%s] 追击"%g.control_label("heavy")
 		elif b.blast>0:
 			sub = "无  双"
+		elif b.action == "air":
+			sub = "空  击"
+		elif b.action == "dive" or b.action == "land":
+			sub = "坠  击"
+		elif b.action == "charge":
+			sub = "蓄力 × %d"%maxi(1,b.charge_level)
 		elif b.combo > 0:
 			sub = "轻 × %d"%b.combo + ("   强" if b.action == "heavy" else "")
 		panel(35,171,218,75,PLATE)
 		panel(35,171,7,75,GOLD,3)
 		text(sub,60,196,16,JADE,true)
 		text(label,58,232,26,GOLD,true)
+	elif b.action == "charge" or b.charge_level > 0:
+		panel(35,171,218,75,PLATE)
+		panel(35,171,7,75,GOLD,3)
+		text("蓄  力",60,196,16,JADE,true)
+		text(["蓄势","充能","满盈"][clampi(b.charge_level-1,0,2)],58,232,26,GOLD,true)
+		for i in 3:
+			var lit: bool = i < b.charge_level
+			draw_rect(Rect2(58+i*42,248,34,8),GOLD if lit else Color(MUTED.r,MUTED.g,MUTED.b,0.45))
 	panel(33,44,394,68,PLATE)
 	panel(35,44,7,68,RED,3)
 	text(g.MISSIONS[mode],60,71,21,GOLD,true)

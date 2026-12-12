@@ -89,6 +89,10 @@ func build(kind: int) -> void:
 		_boots.clear()
 		_weapons.clear()
 	_kind = kind
+	# 肢体加粗后清掉该武将网格缓存，避免沿用旧剪影。
+	for key in _parts.keys():
+		if str(key).begins_with(str(kind)):
+			_parts.erase(key)
 	_body = _part(self, "Torso", _torso)
 	_head = _part(_body, "Head", _face)
 	_head.position.y = 0.85
@@ -141,43 +145,43 @@ func _torso(a: Bake, _side: int) -> void:
 		a.b(JADE if k < 2 else RED, 0, y+0.013, -0.427, 0.085, 0.085, 0.04, PI/4)
 
 func _thigh(a: Bake, _side: int) -> void:
-	a.b(SHADE[_kind], 0, -0.187, 0, 0.326, 0.42, 0.352)
-	a.b(COAT[_kind], 0, -0.27, 0, 0.342, 0.104, 0.365)
+	a.b(SHADE[_kind], 0, -0.22, 0, 0.41, 0.52, 0.42)
+	a.b(COAT[_kind], 0, -0.32, 0, 0.43, 0.12, 0.44)
 
 func _boot(a: Bake, s: int) -> void:
-	a.b(HAIR, 0, -0.158, 0, 0.27, 0.362, 0.29)
-	a.b(INK, 0, -0.292, -0.077, 0.31, 0.184, 0.45)
-	a.b(BRONZE, 0, -0.363, -0.077, 0.32, 0.048, 0.47)
-	a.b(GOLD, 0, -0.233, -0.239, 0.316, 0.045, 0.139)
-	a.b(ARMOR[_kind], 0, -0.071, -0.046, 0.314, 0.225, 0.3)
-	a.b(GOLD, 0, -0.012, -0.058, 0.327, 0.041, 0.31)
-	a.b(TRIM[_kind], 0.159*s, -0.088, -0.013, 0.02, 0.102, 0.088)
+	a.b(HAIR, 0, -0.19, 0, 0.33, 0.42, 0.34)
+	a.b(INK, 0, -0.34, -0.1, 0.37, 0.22, 0.54)
+	a.b(BRONZE, 0, -0.42, -0.1, 0.38, 0.055, 0.56)
+	a.b(GOLD, 0, -0.27, -0.28, 0.37, 0.05, 0.16)
+	a.b(ARMOR[_kind], 0, -0.08, -0.05, 0.37, 0.26, 0.35)
+	a.b(GOLD, 0, -0.01, -0.07, 0.39, 0.045, 0.36)
+	a.b(TRIM[_kind], 0.18*s, -0.1, -0.015, 0.024, 0.12, 0.1)
 
 func _upper(a: Bake, s: int) -> void:
 	var k := _kind
-	a.b(COAT[k] if k != 2 else SKIN[k], 0, -0.177, 0, 0.284, 0.443, 0.32)
-	a.b(SHADE[k], 0, -0.302, 0, 0.31, 0.091, 0.35)
-	a.b(GOLD, 0, -0.319, 0, 0.32, 0.037, 0.36)
+	a.b(COAT[k] if k != 2 else SKIN[k], 0, -0.22, 0, 0.36, 0.56, 0.39)
+	a.b(SHADE[k], 0, -0.37, 0, 0.39, 0.11, 0.42)
+	a.b(GOLD, 0, -0.39, 0, 0.4, 0.04, 0.43)
 	for j in 3:
-		var y := 0.111-j*0.11
-		var x := s*(0.013+j*0.044)
-		a.b(ARMOR[k], x, y, 0, 0.355, 0.117, 0.461+j*0.024)
-		a.b(BRONZE if k == 3 else GOLD, x, y-0.048, 0, 0.371, 0.037, 0.48+j*0.024)
-		a.b(LIGHT, x+0.088*s, y+0.007, -0.242-j*0.012, 0.042, 0.04, 0.03)
-	a.b(GOLD, 0.258*s, 0.033, 0, 0.117, 0.186, 0.204)
-	a.b(TRIM[k] if k != 3 else RED, 0.326*s, 0.036, 0, 0.038, 0.104, 0.112)
+		var y := 0.13-j*0.13
+		var x := s*(0.016+j*0.052)
+		a.b(ARMOR[k], x, y, 0, 0.42, 0.135, 0.54+j*0.03)
+		a.b(BRONZE if k == 3 else GOLD, x, y-0.055, 0, 0.44, 0.04, 0.56+j*0.03)
+		a.b(LIGHT, x+0.1*s, y+0.008, -0.28-j*0.014, 0.048, 0.045, 0.034)
+	a.b(GOLD, 0.3*s, 0.04, 0, 0.14, 0.22, 0.24)
+	a.b(TRIM[k] if k != 3 else RED, 0.38*s, 0.04, 0, 0.045, 0.12, 0.13)
 	if k in [2,3]:
 		for i in 3:
-			a.b(IVORY if k == 2 else LIGHT, 0.2*s, 0.164, (i-1)*0.151, 0.101, 0.225 if i == 1 else 0.154, 0.109, -s*0.54)
+			a.b(IVORY if k == 2 else LIGHT, 0.24*s, 0.19, (i-1)*0.17, 0.12, 0.26 if i == 1 else 0.18, 0.12, -s*0.54)
 
 func _glove(a: Bake, s: int) -> void:
-	a.b(HAIR, 0, -0.175, 0, 0.236, 0.352, 0.242)
-	a.b(ARMOR[_kind], 0, -0.152, 0, 0.279, 0.218, 0.267)
-	for y: float in [-0.066, -0.256]:
-		a.b(GOLD, 0, y, 0, 0.295, 0.045, 0.293)
-	a.b(COAT[_kind], 0.135*s, -0.155, 0, 0.04, 0.108, 0.159)
-	a.b(SKIN[_kind] if _kind!=3 else INK,0,-0.382,0,0.232,0.214,0.24)
-	a.b(HAIR, 0, -0.357, 0.045, 0.245, 0.115, 0.17)
+	a.b(HAIR, 0, -0.21, 0, 0.29, 0.42, 0.29)
+	a.b(ARMOR[_kind], 0, -0.18, 0, 0.34, 0.26, 0.32)
+	for y: float in [-0.08, -0.3]:
+		a.b(GOLD, 0, y, 0, 0.35, 0.05, 0.35)
+	a.b(COAT[_kind], 0.16*s, -0.18, 0, 0.048, 0.13, 0.19)
+	a.b(SKIN[_kind] if _kind!=3 else INK,0,-0.45,0,0.28,0.25,0.28)
+	a.b(HAIR, 0, -0.42, 0.05, 0.29, 0.13, 0.2)
 
 func _face(a: Bake, _side: int) -> void:
 	var k := _kind

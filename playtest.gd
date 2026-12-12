@@ -286,10 +286,11 @@ func _play(g):
 	if b.counter_time>0 and b.action!="counter":
 		press(g,g.keys.heavy)
 		return
-	change(g,"light",true)
 	if b.rage>=100 and frame-cast_frame>120 and (not b.campaign.boss_active or delta.length()<8):
 		press(g,g.keys.musou)
 		cast += 1
 		cast_frame = frame
 	elif b.action=="light" and b.combo>=2+(cast%3) and b.progress>0.67:
 		press(g,g.keys.heavy)
+	elif b.action in ["idle","jump"] or (b.action=="light" and b.progress>0.72):
+		press(g,g.keys.light)
