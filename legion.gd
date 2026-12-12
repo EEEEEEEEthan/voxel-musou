@@ -106,6 +106,12 @@ func burst(mode: String, at: Vector3, dir: Vector3, radius: float):
 func _shadow(p: Vector3, i: int, size: float):
 	shade.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(size,1,size)), Vector3(p.x,p.y+0.056,p.z)))
 
+func _actor_shadow(p: Vector3, i: int, size: float):
+	var land=sim.campaign.terrain
+	var angle:=Basis(land.ground_tilt(p))
+	p.y=land.height(p)+0.056
+	shade.set_instance_transform(i,Transform3D(angle.scaled_local(Vector3(size,1,size)),p))
+
 func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time := 0.0):
 	var b := sim
 	if not menu and b.result == "":
@@ -149,9 +155,9 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 	else:
 		enemy.pose(t,1 if boss.moving else 0,"idle",0,1)
 	var shadows := 1
-	_shadow(b.player,0,1.6)
+	_actor_shadow(b.player,0,1.6)
 	if enemy.visible:
-		_shadow(boss.pos,1,1.9)
+		_actor_shadow(boss.pos if boss.hp>0 else enemy._body.global_position,1,1.9)
 		shadows += 1
 	var count := PackedInt32Array()
 	count.resize(models.size())

@@ -103,7 +103,9 @@ var _tint:=StandardMaterial3D.new()
 var _ghost:Node3D
 var _copies:Array[MeshInstance3D]=[]
 var _parts_to_echo:Array[MeshInstance3D]=[]
+var _contacts:Dictionary[MeshInstance3D,PackedVector3Array]={}
 func _bind_motion()->void:
+	_contacts.clear()
 	_size=1.22 if _kind==ENEMY else 0.974
 	_hair.position=[Vector3(0,0.471,0.391),Vector3(0,0.042,-0.342),Vector3(0,0.042,-0.342),Vector3(0,0.713,0.068),Vector3(0,0.779,0.089)][_kind]
 	if is_instance_valid(_ghost):
@@ -286,7 +288,9 @@ func _sample(t:float,run:float,action:String,p:float,slot:int)->Frame:
 	match _kind:
 		LIU:f.silk=Vector3(-0.43-wind+ripple,-lag,-0.125*f.stride)
 		GUAN,ZHANG:f.silk=Vector3(0.32+ripple-wind*0.17,0,0.09*f.stride-lag*0.58)
-		ENEMY,ZHAO:f.silk=Vector3(ripple-0.17*wind,-lag*0.78-0.21*f.stride,0.074*breath)
+		ENEMY,ZHAO:
+			# 倒地时冠羽向后铺平，不能让垂下的羽尾成为抬高整个人的支点。
+			f.silk=Vector3(lerpf(ripple-0.17*wind,-1.55,f.fall),-lag*0.78-0.21*f.stride,0.074*breath)
 	f.right=_prop(1,right,f,yaw+turn,reach,block)
 	if _kind==LIU:
 		f.left=_prop(-1,left,f,yaw+turn,reach,block)
@@ -336,16 +340,20 @@ func fit_ground(terrain,fall:float)->void:
 			_link(_legs[i],_legs[i].position,boot.position)
 		return
 	# 倒地后沿接触面倾斜，取各部件在坡上的最低支点，避免肩背、头盔陷地。
-	var dx:float=terrain.height(position+Vector3.LEFT*0.5)-terrain.height(position+Vector3.RIGHT*0.5)
-	var dz:float=terrain.height(position+Vector3.FORWARD*0.5)-terrain.height(position+Vector3.BACK*0.5)
-	var tilt:=Quaternion(Vector3.UP,Vector3(dx,1,dz).normalized())
+	var tilt:Quaternion=terrain.ground_tilt(position)
 	basis=Basis(Quaternion.IDENTITY.slerp(tilt,smoothstep(0,0.55,fall)))*basis
+	if _contacts.is_empty():
+		# 不使用包围盒：冠羽、披风等部件的空角不是真实支点。
+		for part:MeshInstance3D in [_body,_head,_hair,_cape,_hem]+_arms+_cuffs+_boots+_legs+_weapons:
+			var unique:Dictionary[Vector3,bool]={}
+			for v:Vector3 in part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+				unique[v]=true
+			_contacts[part]=PackedVector3Array(unique.keys())
 	var clearance:=-INF
-	for part:MeshInstance3D in [_body,_head,_hair,_cape,_hem]+_arms+_cuffs+_boots+_legs+_weapons:
-		var bounds:=part.get_aabb()
+	for part in _contacts:
 		var world:=part.global_transform
-		for corner in 8:
-			var p:=world*bounds.get_endpoint(corner)
+		for v in _contacts[part]:
+			var p:=world*v
 			clearance=maxf(clearance,terrain.height(p)-p.y)
 	position.y+=clearance+0.025
 

@@ -176,10 +176,11 @@ func _epilogue():
 	add_child(camera)
 	add_child(army)
 	army.build(b)
-	b.player=land.at(-10,-35)
-	b.face=Vector3.LEFT
-	b.boss.pos=land.at(-8,-34)
-	b.boss.face=Vector3.RIGHT
+	# 西路实战重放触发终结的位置，跨过雪谷的陡坡和谷底交界。
+	b.player=land.at(-8.902,-36.427)
+	b.boss.pos=land.at(-7.425,-34.436)
+	b.face=(b.boss.pos-b.player).slide(Vector3.UP).normalized()
+	b.boss.face=-b.face
 	b.boss.hp=0
 	b.boss.fall=0.55
 	camera.begin(b,true)
@@ -201,6 +202,7 @@ func _epilogue():
 			army.draw_army(t,1.0/30,camera,false,t)
 			check(army.enemy.visible,"结算期间倒地敌将不下沉消失")
 			var low:=INF
+			var back:=INF
 			for part:MeshInstance3D in army.enemy.find_children("*","MeshInstance3D",true,false):
 				if not part.is_visible_in_tree() or not part.mesh or part.mesh.get_surface_count()==0:
 					continue
@@ -208,8 +210,13 @@ func _epilogue():
 				var points:PackedVector3Array=part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 				for v in points:
 					var world:=transform*v
-					low=minf(low,world.y-land.height(world))
-			check(low>=-0.03 and low<0.25,"倒地姿态贴坡，最低间隙 %.3f 米"%low)
+					var above:float=world.y-land.height(world)
+					low=minf(low,above)
+					if part==army.enemy._body:
+						back=minf(back,above)
+			check(low>=0 and low<0.05,"倒地姿态贴坡，最低间隙 %.3f 米"%low)
+			if t>=0.86:
+				check(back<0.35,"披风贴地后冠羽不可撑起肩背")
 	check(max_turn<10 and min_clearance>0.1,"雪坡胜利环绕保持连续和脚部视线")
 	print("雪坡环绕最大转角 %.2f 度，脚部视线最小余量 %.2f 米"%[max_turn,min_clearance])
 	army.free()

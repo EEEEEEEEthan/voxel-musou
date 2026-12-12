@@ -90,6 +90,10 @@ func at(x:float,z:float)->Vector3:
 	var p:=Vector3(x,0,z)
 	p.y=height(p)
 	return p
+func ground_tilt(p:Vector3)->Quaternion:
+	var dx:=height(p-Vector3.RIGHT*0.5)-height(p+Vector3.RIGHT*0.5)
+	var dz:=height(p-Vector3.BACK*0.5)-height(p+Vector3.BACK*0.5)
+	return Quaternion(Vector3.UP,Vector3(dx,1,dz).normalized())
 func pace(p:Vector3,direction:Vector3)->float:
 	var i:=clampi(roundi(p.z)+96,0,128)*WIDTH+clampi(roundi(p.x)+64,0,128)
 	var grade:=_surface[i]

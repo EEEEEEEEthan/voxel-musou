@@ -16,6 +16,7 @@ var _end_start := 0.0
 var _end_yaw := 0.0
 var _end_fov := 0.0
 var _end_lift := 0.0
+var _end_land := 0.0
 var _last_hand := 1.0
 var _event_side := 1.0
 var _focus_pull := Vector3.ZERO
@@ -171,6 +172,7 @@ func end_shot(b: Battle):
 	_end_yaw = atan2(b.face.x,b.face.z) + 0.38
 	_end_fov = fov
 	_end_lift = 0.0
+	_end_land = 0.0
 	if b.result != "win":
 		return
 	# 环绕前预扫整条弧线，以左右脚为近端，镜头两侧为远端。
@@ -192,6 +194,8 @@ func end_shot(b: Battle):
 				var point := foot.lerp(eye,t)
 				var rise:float = terrain.height(point)+0.12+t*1.35-point.y
 				_end_lift = maxf(_end_lift,rise/t)
+				if k>=0.70:
+					_end_land = maxf(_end_land,rise/t)
 
 func epilogue(b: Battle, dt: float, time: float):
 	var k := smoothstep(0.0,2.45,time)
@@ -201,7 +205,9 @@ func epilogue(b: Battle, dt: float, time: float):
 	var radius := lerpf(Vector2(_end_offset.x,_end_offset.z).length(),5.4 if victory else 3.5,k)
 	var height := lerpf(_end_offset.y,0.78 if victory else 6.0,k)
 	if victory:
-		var clearance := maxf(_end_lift-1.5,0.78)
+		# 越过山脊再平缓落回英雄视角，收尾保留地平线。
+		var boom := lerpf(_end_lift,_end_land,smoothstep(0.70,1.0,k))
+		var clearance := maxf(boom-1.5,0.78)
 		height = lerpf(height,maxf(height,clearance),smoothstep(0.0,0.48,time))
 	var target := Vector3(-1.51 if victory else -1.0,0 if victory else -1.1,0).rotated(Vector3.UP,y)
 	var focus := _end_focus.lerp(pivot+target,k)
