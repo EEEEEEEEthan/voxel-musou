@@ -64,6 +64,13 @@ func sync(b,t:float)->void:
 				_port(door.get_center()-Vector3.UP*2)
 		3:
 			_raid(b,t)
+	if c.volley>0:
+		_ring(c.impact_at,4.0,0,28,FIRE)
+		for j in 15:
+			var angle:=j*2.4
+			var pos:Vector3=c.impact_at+Vector3(sin(angle),0,cos(angle))*sqrt(j)
+			pos.y=_terrain.height(pos)+c.volley*14
+			_light(pos,Vector3(0.09,1.35,0.09),FIRE if b.point==4 else GOLD)
 	if not c.won and not c.boss_active:
 		var target:Vector3=c.goal(b)
 		var radius:=4.8 if b.stage==0 and b.point==0 else 3.2

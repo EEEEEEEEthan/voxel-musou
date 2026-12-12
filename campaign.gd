@@ -1,11 +1,11 @@
 extends RefCounted
-const COLUMN:=["孔秀","韩福","孟坦","卞喜","王植","秦琪"]
+const COLUMN:=["孔秀","孟坦","韩福","卞喜","王植","秦琪"]
 const STATIONS:=["东岭关","洛阳","洛阳","汜水关","荥阳","黄河渡"]
 const CROSSING:=[0,1,1,2,3,4]
 const SALUTES:=[
 	"孔秀：没有丞相文书，谁也过不得东岭！",
 	"韩福：孟坦，引他到关前，我在高处接应！",
-	"孟坦：韩太守！且看我截他去路！",
+	"韩福：孟坦休矣！弓手，放箭！",
 	"普净：将军，且看堂上！伏兵藏在帷后。",
 	"胡班：王植要烧驿馆！趁火未起，从北门走！",
 	"秦琪：渡船在此，你敢从我面前过河？"
@@ -29,7 +29,7 @@ const RALLY:=[
 	"张飞：敌旗已倒，可还有追兵？",
 	"张飞：我乃燕人张翼德也！谁敢来决一死战？"
 ]
-const FIELDS:=["won","objective","dialogue","progress","boss_name","boss_active","duel","ram_z","ram_hits","ram_kick","_timer","_work","_arena","_opened","_charge","_wind","_stagger","_line","_reply"]
+const FIELDS:=["won","objective","dialogue","progress","boss_name","boss_active","duel","ram_z","ram_hits","ram_kick","_timer","_work","_arena","_opened","_charge","_wind","_stagger","_line","_reply","volley","impact_at","_salvo","_ambush"]
 var terrain
 var won:=false
 var objective:=""
@@ -41,6 +41,10 @@ var duel:=false
 var ram_z:=-12.0
 var ram_hits:=0
 var ram_kick:=0.0
+var volley:=0.0
+var impact_at:=Vector3.ZERO
+var _salvo:=1.2
+var _ambush:=false
 var _timer:=0.0
 var _work:=0.0
 var _arena:=Vector3.ZERO
@@ -52,6 +56,7 @@ var _line:=Vector3.ZERO
 var _reply:=""
 var _ranks:=PackedVector3Array()
 var _boss_health:=0.0
+var _gate_health:=0.0
 var _station:=PackedInt32Array()
 var arena:Vector3:
 	get:return _arena
@@ -66,6 +71,7 @@ func setup(b)->void:
 	b.boss.pos=terrain.at(0,-74)
 	b.point=0
 	b.phase=0
+	_gate_health=b.gate
 	_deploy(b)
 	match b.stage:
 		0:
@@ -117,6 +123,9 @@ func _deploy(b)->void:
 		else:
 			u.pos=terrain.constrain(u.pos,0.45)
 func hold(b,i:int,u)->bool:
+	if b.stage==2 and u.kind==4:
+		u.moving=false
+		return true
 	if i>=_ranks.size():
 		return false
 	if _station[i]>_opened or (u.pos.distance_squared_to(b.player)>21*21 and u.pos.distance_squared_to(_ranks[i])<4):
@@ -152,6 +161,9 @@ func _rival(b)->void:
 	var i:int=b.point
 	var gate:Vector2=terrain.PASSES[CROSSING[i]]
 	objective="%s · 斩%s  %d/6"%[STATIONS[i],COLUMN[i],i]
+	_salvo=0.25
+	_ambush=false
+	volley=0
 	_boss(b,COLUMN[i],terrain.at(gate.x+(-2 if i==2 else 0),gate.y+4),[380,390,470,500,550,730][i])
 	_say(SALUTES[i],"关羽：封金挂印，只为今日兄弟重逢！" if i==0 else "")
 func _ride(b)->void:
@@ -220,7 +232,7 @@ func strike(b,power:float,radius:float)->bool:
 	if b.stage==0 and b.point==2 and distance<=5 and heavy and ram_kick<=0:
 		ram_kick=0.54
 		ram_hits+=1
-		b.gate=b.GATE_HP*(3-ram_hits)/3.0
+		b.gate=_gate_health*(3-ram_hits)/3.0
 		progress=ram_hits/3.0
 		b.effect.emit("slam",terrain.at(0,-61),Vector3.FORWARD,6.0)
 		b.sound.emit("heavy")
@@ -271,6 +283,56 @@ func _recover(b,amount:float)->void:
 	b.hp=minf(b.max_hp,b.hp+amount)
 	b.rage=minf(100,b.rage+22)
 	b.sound.emit("parry")
+func _defense(b,dt:float)->void:
+	var pass_fire:bool=b.stage==2 and b.point in [1,2,4] and boss_active
+	var signal_fire:bool=b.stage==0 and b.point==0
+	if not signal_fire and not pass_fire:
+		volley=0
+		return
+	if volley>0:
+		volley=maxf(0,volley-dt)
+		if volley<=0:
+			b.effect.emit("slam",impact_at,Vector3.DOWN,4.0)
+			if b.player.distance_squared_to(impact_at)<16:
+				b._incoming(b.boss,21 if b.point==4 else 14)
+			_salvo=2.7 if signal_fire else 1.8
+		return
+	if signal_fire and (absf(b.player.x)>7.5 or b.player.z>2):
+		return
+	if pass_fire and b.player.distance_squared_to(b.boss.pos)>18*18:
+		return
+	_salvo-=dt
+	if _salvo<=0:
+		volley=1.18
+		impact_at=b.player
+		b.sound.emit("bow")
+func _counterattack(b)->void:
+	var trigger:=4.8 if b.point==5 else 11.0
+	if _ambush or b.boss.pos.distance_squared_to(b.player)>trigger*trigger:
+		return
+	_ambush=true
+	if b.point==3:
+		var count:=0
+		for i in b.ENEMIES:
+			var u=b.units[i]
+			if _station[i]!=_opened or u.hp<=0 or u.kind==2:
+				continue
+			var p:Vector3=b.player+Vector3((1 if count%2 else -1)*(4.0+count*0.16),0,1.5+count%5)
+			u.pos=terrain.constrain(p,0.45)
+			u.wind=0
+			u.dash=0
+			u.target=-1
+			u.wait=0.75
+			count+=1
+			if count>=12:
+				break
+		_say("卞喜：伏兵何在？截住他的退路！")
+	elif b.point==5:
+		b.boss.wait=0
+		b.boss.stun=0
+		b.boss.face=(b.player-b.boss.pos).slide(Vector3.UP).normalized()
+		b.boss.wind=0.48
+		_say("秦琪：休走！且接我这一击！")
 func _siege(b,dt:float)->void:
 	match b.point:
 		0:
@@ -410,6 +472,9 @@ func tick(b,dt:float)->void:
 	if _timer<=0 and dialogue!="":
 		_say(_reply)
 	ram_kick=maxf(0,ram_kick-dt)
+	_defense(b,dt)
+	if b.hp<=0:
+		return
 	if boss_active:
 		if b.boss.hp<=0:
 			_victory(b)
@@ -422,6 +487,8 @@ func tick(b,dt:float)->void:
 				_say("吕布：再接我一招！" if phase==1 else "吕布：好！这才配称天下英雄！")
 		if duel:
 			_duel_tick(b,dt)
+		elif b.stage==2:
+			_counterattack(b)
 		return
 	match b.stage:
 		0:_siege(b,dt)

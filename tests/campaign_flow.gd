@@ -40,6 +40,18 @@ func _check_land(b,c)->void:
 		assert(land.blocked(p) and land.constrain(p,0.45).z!=p.z,"关闭的关门必须阻挡移动和飞行物")
 	if b.stage==3:
 		assert(land.pace(land.at(0,-6),Vector3.FORWARD)>land.pace(land.at(10,-6),Vector3.FORWARD),"过桥快于涉水")
+	if b.stage==0:
+		var spawn:Vector3=b.player
+		var vitality:float=b.hp
+		b.player=land.at(-18,-4)
+		c.tick(b,2)
+		assert(c.volley<=0,"侧翼不能引来主路齐射")
+		b.player=land.at(0,-4)
+		c.tick(b,2)
+		assert(c.volley>0,"烽台应能压制官道")
+		c.tick(b,c.volley)
+		assert(b.hp<vitality,"不躲开齐射会受伤")
+		b.player=spawn
 func _check_route(b,c,field)->void:
 	var step:float=0.1
 	var prev:=-1
