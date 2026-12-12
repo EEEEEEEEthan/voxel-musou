@@ -6,8 +6,12 @@ signal effect(event: String, at: Vector3, direction: Vector3, power: float)
 signal breached
 
 const GATE = Vector3(0, 0, -60.5)
+const TOWERS = [Vector3(-10,0,-17),Vector3(10,0,-39)]
+const TOWER_HP = 640.0
+const GATE_HP = 1270.0
+const COMMANDER_HP = 2270.0
 const POSTS = [Vector3(-9, 0, -21), Vector3(10, 0, -49)]
-const CAPTURE = 4.0
+const CAPTURE = 7.0
 const ENEMIES = 1344
 const ALLIES = 96
 const LIGHT = [0.0, 0.32, 0.32, 0.39, 0.55]
@@ -61,6 +65,7 @@ var obstacles: Array[AABB] = []
 var stage: int
 var hero: int
 var level: int
+var forge: int
 var player := Vector3(0, 0, 9)
 var face := Vector3.FORWARD
 var speed := Vector3.ZERO
@@ -78,7 +83,12 @@ var kills := 0
 var friends := ALLIES
 var routed := false
 var camp_lost := false
-var gate := 560.0
+var gate := GATE_HP
+var towers := [TOWER_HP,TOWER_HP]
+var phase := 0
+var retreat := 0.0
+var enemy_hp := 980.0
+var contested := false
 var point := 0
 var capture := 0.0
 var elapsed := 0.0
@@ -103,11 +113,14 @@ var _stop := 0.0
 var _rng := RandomNumberGenerator.new()
 var _crowd := {}
 
-func _init(mission: int, general: int, rank: int):
+func _init(mission: int, general: int, rank: int, temper := 0):
 	stage = mission
 	hero = general
 	level = rank
+	forge = temper
 	max_hp = [280, 320, 375][hero] + (level - 1) * 22
+	if forge == 1:
+		max_hp += 115
 	hp = max_hp
 	_rng.seed = 7980 + stage
 	for i in ENEMIES:
@@ -125,10 +138,15 @@ func _init(mission: int, general: int, rank: int):
 		var x := (3.0 + i % 16 * 1.8) * (-1 if i % 32 < 16 else 1)
 		units.append(Unit.new(4, Vector3(x, 0, 5.0 + floorf(i / 32.0) * 2.1), 0.1))
 	boss = Unit.new(5, Vector3(0, 0, -40 if stage == 1 else -52), 0.9)
+	if stage == 1:
+		enemy_hp = COMMANDER_HP
+		boss.hp = enemy_hp
 	units.append(boss)
 
 func goal() -> Vector3:
 	if stage == 0:
+		if point < 2:
+			return TOWERS[point]
 		return GATE
 	if stage == 1:
 		return boss.pos
@@ -143,7 +161,7 @@ func _combo():
 	record = maxi(record, hits)
 	_hits_time = 2.5
 	if action != "musou":
-		rage = minf(100.0, rage + 2.5)
+		rage = minf(100.0, rage + (4.0 if forge == 2 else 1.82))
 
 func _damage(u: Unit, amount: float, impulse: Vector3, by_player: bool):
 	if u.hp <= 0:
@@ -167,7 +185,7 @@ func _damage(u: Unit, amount: float, impulse: Vector3, by_player: bool):
 		friends -= 1
 	if u.hp <= 0:
 		u.fall = 0.55
-	elif u.kind == 5 and (amount < 100 or u.wind > 0):
+	elif u.kind == 5 and (amount < 100 or u.wind > 0 or retreat > 0):
 		return
 	u.stun = 0.35
 	u.wind = 0
@@ -213,6 +231,8 @@ func _attack():
 	var power := (335.0 if special else (132.0 if heavy else [0, 50, 58, 70, 106][combo])) as float
 	var radius: float = [4.4, 5.5, 4.9][hero]
 	power *= [0.94, 1.0, 1.16][hero] * (1 + 0.09 * (level - 1))
+	if forge == 0:
+		power *= 1.09
 	if heavy:
 		radius += 1.6
 	elif special:
@@ -233,12 +253,19 @@ func _attack():
 			_damage(u, power * 0.24, d * 3, true)
 		else:
 			_damage(u, power, d * (26 if special else (17 if heavy else 9)), true)
-	if stage == 0 and player.distance_to(GATE) < radius + 0.4:
-		gate = maxf(0, gate - power)
+	if stage == 0 and player.distance_to(goal()) < radius + 0.4:
 		_combo()
-		effect.emit("spark", GATE + Vector3.UP * 2, Vector3.BACK, 4)
-		if gate <= 0:
-			breached.emit()
+		effect.emit("spark", goal() + Vector3.UP * 2, Vector3.BACK, 4)
+		if point < 2:
+			towers[point] = maxf(0, towers[point] - power)
+			if towers[point] <= 0:
+				point += 1
+				message("西楼已破   ·   进攻东楼" if point == 1 else "双楼已破   ·   击破城门")
+				sound.emit("kill")
+		else:
+			gate = maxf(0, gate - power)
+			if gate <= 0:
+				breached.emit()
 	if hits > old:
 		_stop = 0.06 if heavy or special else 0.028
 		sound.emit("hit")
@@ -329,6 +356,10 @@ func _control(dt: float, move: Vector3, held: Dictionary, tapped: Dictionary):
 		desired *= 0.23
 	speed = speed.lerp(desired, 1 - exp(-dt * 21))
 	player = constrain(player + speed * dt, 0.52)
+	if stage == 0 and point < 2:
+		var away := player - goal()
+		if away.length_squared() < 4.84:
+			player = goal()+away.normalized()*2.2
 
 func constrain(p: Vector3, radius: float) -> Vector3:
 	p.x = clampf(p.x, -44, 44)
@@ -363,6 +394,22 @@ func _target(i: int, u: Unit) -> int:
 	return nearest
 
 func _advance_unit(i: int, u: Unit, dt: float):
+	if u.kind == 5 and u.hp > 0 and stage == 1:
+		# 两次转阶段变换交战轴线，允许玩家继续追打，无强制演出。
+		if phase < 2 and u.hp < COMMANDER_HP * (0.69 - phase*0.36):
+			phase += 1
+			retreat = 0.74
+			u.wind = 0
+			u.stun = 0
+			u.wait = 0
+			message("敌将换阵" if phase == 1 else "敌将背水一战")
+			sound.emit("heavy")
+		if retreat > 0:
+			retreat -= dt
+			u.moving = true
+			u.pos = constrain(u.pos + Vector3(12 if phase == 1 else -12,0,-8)*dt,0.65)
+			u.face = (player-u.pos).normalized()
+			return
 	if u.fall > 0 or u.stun > 0:
 		u.pos += u.recoil * dt
 		u.recoil *= exp(-6 * dt)
@@ -414,10 +461,10 @@ func _advance_unit(i: int, u: Unit, dt: float):
 				if target:
 					_damage(target, FORCE[u.kind], u.face * 4, false)
 				elif not ally:
-					_incoming(u, FORCE[u.kind])
+					_incoming(u, FORCE[u.kind] + (phase * 7 if u.kind == 5 else 0))
 			if u.kind == 5:
 				effect.emit("slam", u.pos, u.face, 5.6)
-			u.wait = _rng.randf_range(1.4, 3.6) if u.kind != 5 else 0.86
+			u.wait = _rng.randf_range(1.4, 3.6) if u.kind != 5 else 0.86 - phase*0.18
 	else:
 		u.face = (aim - u.pos).normalized()
 		if (not ally or target) and dist < REACH[u.kind] and u.wait <= 0:
@@ -451,10 +498,14 @@ func _advance_unit(i: int, u: Unit, dt: float):
 func _army(dt: float):
 	_frame += 1
 	_crowd.clear()
+	var pressure := 0
 	for i in units.size():
 		var u := units[i]
 		if u.hp > 0 or u.fall > 0:
 			_advance_unit(i, u, dt)
+			if stage == 2 and u.kind != 4 and u.hp > 0 and u.pos.distance_squared_to(goal()) < 34:
+				pressure += 1
+	contested = pressure >= 6
 	for i in range(arrows.size()-1, -1, -1):
 		var a: Array = arrows[i]
 		a[0] += a[1] * dt
@@ -503,8 +554,13 @@ func advance(real_dt: float, move: Vector3, held: Dictionary, tapped: Dictionary
 		hits = 0
 	_control(dt, move, held, tapped)
 	_army(dt)
+	if boss.hp > 0 and action != "dodge":
+		var offset := player-boss.pos
+		if offset.length_squared() < 2.35*2.35:
+			var push := offset.normalized() if not offset.is_zero_approx() else -face
+			player = constrain(boss.pos+push*2.35,0.52)
 	if stage == 2 and player.distance_to(goal()) <= 5.8:
-		capture += dt
+		capture += dt * (0.3 if contested else 1.0)
 		if capture >= CAPTURE:
 			point += 1
 			capture = 0
@@ -515,6 +571,8 @@ func advance(real_dt: float, move: Vector3, held: Dictionary, tapped: Dictionary
 		result = "lose"
 	elif (stage == 0 and gate <= 0) or (stage == 1 and boss.hp <= 0) or (stage == 2 and point >= 2):
 		result = "win"
+	if result != "":
+		arrows.clear()
 
 func grade() -> String:
 	var points := 48 + mini(25, kills / 4) + int(15 * hp/max_hp) + int(friends * 0.16)
@@ -523,7 +581,8 @@ func grade() -> String:
 
 const FIELDS = ["player", "face", "hp", "rage", "kills", "record", "friends", "routed",
 	"camp_lost", "gate", "point", "capture", "elapsed", "_camp_clock", "combo", "action",
-	"duration", "progress", "speed", "invincible", "evade_cd", "lock", "arrows", "_frame"]
+	"duration", "progress", "speed", "invincible", "evade_cd", "lock", "arrows", "_frame",
+	"phase","retreat","towers","_slow","_stop","blast","finish","_chain","hits","_hits_time"]
 
 func snapshot() -> Dictionary:
 	var data := {"units": [], "rng": _rng.state}
