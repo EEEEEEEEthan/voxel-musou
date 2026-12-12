@@ -61,6 +61,11 @@ func _legacy_profile()->void:
 	game.save_profile()
 	game.load_profile()
 	check(game.data.pads.has("guard") and game.data.pads.guard==game.AXIS_BASE+JOY_AXIS_TRIGGER_LEFT,"手柄绑定持久化")
+	check(game.data.pads.lock==JOY_BUTTON_RIGHT_STICK,"缺省档补齐为 R3 锁定")
+	game.data.pads.lock=JOY_BUTTON_LEFT_SHOULDER
+	game.data.pads.clear=JOY_BUTTON_BACK
+	game.ensure_controls()
+	check(game.pads.lock==JOY_BUTTON_RIGHT_STICK and game.pads.clear==JOY_BUTTON_LEFT_SHOULDER,"旧默认肩键锁定迁到 R3")
 func _menu_and_settings()->void:
 	game.enter("home")
 	tap(JOY_BUTTON_DPAD_DOWN)
@@ -91,11 +96,12 @@ func _bindings()->void:
 	game.choose(4)
 	tap(JOY_BUTTON_A)
 	check(game.waiting,"等待重绑")
-	tap(JOY_BUTTON_RIGHT_STICK)
-	check(not game.waiting and game.pads.light==JOY_BUTTON_RIGHT_STICK,"手柄重绑轻攻")
+	check(game.PAD_DEFAULTS.lock==JOY_BUTTON_RIGHT_STICK and game.PAD_DEFAULTS.clear==JOY_BUTTON_LEFT_SHOULDER,"默认 R3 锁定、LB 清锁")
+	tap(JOY_BUTTON_LEFT_STICK)
+	check(not game.waiting and game.pads.light==JOY_BUTTON_LEFT_STICK,"手柄重绑轻攻")
 	game.choose(game.LABELS.size())
 	tap(JOY_BUTTON_A)
-	check(game.pads.light==game.PAD_DEFAULTS.light and game.keys.light==game.DEFAULTS.light,"恢复键鼠与手柄默认")
+	check(game.pads.light==game.PAD_DEFAULTS.light and game.pads.lock==JOY_BUTTON_RIGHT_STICK and game.keys.light==game.DEFAULTS.light,"恢复键鼠与手柄默认")
 	tap(JOY_BUTTON_B)
 	check(game.screen=="settings","返回设置")
 func _battle_actions()->void:
@@ -138,12 +144,19 @@ func _battle_actions()->void:
 	for i in 50:
 		game._process(0.05)
 	b.units[2].pos=b.player+Vector3.FORWARD*3
+	tap(JOY_BUTTON_RIGHT_STICK)
+	game._process(0.016)
+	check(b.lock>=0,"R3 锁定")
+	tap(JOY_BUTTON_RIGHT_STICK)
+	game._process(0.016)
+	check(b.lock==-1,"R3 再次按下解除锁定")
+	b.units[2].pos=b.player+Vector3.FORWARD*3
+	tap(JOY_BUTTON_RIGHT_STICK)
+	game._process(0.016)
+	check(b.lock>=0,"R3 再次锁定")
 	tap(JOY_BUTTON_LEFT_SHOULDER)
 	game._process(0.016)
-	check(b.lock>=0,"手柄锁定")
-	tap(JOY_BUTTON_BACK)
-	game._process(0.016)
-	check(b.lock==-1,"手柄清锁")
+	check(b.lock==-1,"LB 强制清锁")
 	tap(JOY_BUTTON_START)
 	check(game.screen=="pause","Start 暂停")
 	tap(JOY_BUTTON_A)

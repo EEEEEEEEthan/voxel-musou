@@ -24,11 +24,12 @@ const LABELS = ["前进", "后退", "左移", "右移", "轻攻", "重击", "闪
 const DEFAULTS = {"up": KEY_W, "down": KEY_S, "left": KEY_A, "right": KEY_D, "light": KEY_J,
 	"heavy": KEY_K, "dodge": KEY_SPACE, "guard": KEY_L, "musou": KEY_U, "lock": KEY_Q, "clear": KEY_E}
 const AXIS_BASE := 1000
+# 现代第三人称习惯：R3 锁定/解除（lock 本身已是切换），LB 仅强制清锁；无独立冲刺槽故不占用 L3。
 const PAD_DEFAULTS = {
 	"up": JOY_BUTTON_DPAD_UP, "down": JOY_BUTTON_DPAD_DOWN, "left": JOY_BUTTON_DPAD_LEFT,
 	"right": JOY_BUTTON_DPAD_RIGHT, "light": JOY_BUTTON_X, "heavy": JOY_BUTTON_Y,
 	"dodge": JOY_BUTTON_B, "guard": AXIS_BASE+JOY_AXIS_TRIGGER_LEFT, "musou": JOY_BUTTON_RIGHT_SHOULDER,
-	"lock": JOY_BUTTON_LEFT_SHOULDER, "clear": JOY_BUTTON_BACK
+	"lock": JOY_BUTTON_RIGHT_STICK, "clear": JOY_BUTTON_LEFT_SHOULDER
 }
 const MENUS = {
 	"home": ["开始战役", "继续", "设置", "退出"],
@@ -133,6 +134,10 @@ func ensure_controls():
 		for id in PAD_DEFAULTS:
 			if not data.pads.has(id):
 				data.pads[id] = PAD_DEFAULTS[id]
+		# 上一版默认 LB 锁定 / Back 清锁 → 迁到 R3 切换锁定、LB 强制清锁。
+		if int(data.pads.lock) == JOY_BUTTON_LEFT_SHOULDER and int(data.pads.clear) == JOY_BUTTON_BACK:
+			data.pads.lock = JOY_BUTTON_RIGHT_STICK
+			data.pads.clear = JOY_BUTTON_LEFT_SHOULDER
 	if not data.has("deadzone") or typeof(data.deadzone) not in [TYPE_FLOAT,TYPE_INT]:
 		data.deadzone = 0.22
 	data.deadzone = clampf(float(data.deadzone),0.05,0.5)

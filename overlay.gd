@@ -160,7 +160,7 @@ func _menu():
 		text(g.Build.summary(g.data,g.general),783,605,18,WHITE,true)
 	if mode == "bindings":
 		if g.device == "gamepad":
-			text("左摇杆移动   ·   右摇杆镜头   ·   LT 默认可作格挡   ·   按任意键鼠切回键盘提示",87,663,15,MUTED)
+			text("左摇杆移动   ·   右摇杆镜头   ·   R3 锁定/解除   ·   LT 格挡   ·   键鼠输入切回键盘提示",87,663,15,MUTED)
 		else:
 			text("鼠标左 / 右键轻重攻   ·   中键锁定   ·   滚轮调距   ·   手柄输入会切换提示",87,663,15,MUTED)
 	elif g.device == "gamepad":
