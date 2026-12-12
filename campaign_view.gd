@@ -10,6 +10,7 @@ const FIRE:=Color("ff3c10")
 var _terrain
 var _props:MultiMesh
 var _runes:MultiMesh
+var _screen:ShaderMaterial
 var _count:=0
 var _marks:=0
 func build(terrain)->void:
@@ -31,6 +32,28 @@ func _batch(capacity:int,glow:bool)->MultiMesh:
 	var node:=MultiMeshInstance3D.new()
 	node.multimesh=out
 	node.material_override=material
+	if _terrain.stage==0 and not glow:
+		# 冲车和旗杆是可穿行的动态道具。只镂空从摄影机到主角的遮挡部分。
+		_screen=ShaderMaterial.new()
+		_screen.shader=Shader.new()
+		_screen.shader.code="""
+shader_type spatial;
+uniform vec3 hero;
+void fragment(){
+	vec3 focus = (VIEW_MATRIX * vec4(hero, 1.0)).xyz;
+	vec3 axis = normalize(focus);
+	float depth = dot(VERTEX, axis);
+	if (depth < length(focus) + 0.28) {
+		float distance_to_ray = length(VERTEX - axis * depth);
+		float coverage = 1.0 - smoothstep(1.18, 1.72, distance_to_ray);
+		float noise = fract(52.982 * fract(dot(floor(FRAGCOORD.xy), vec2(0.0671, 0.00584))));
+		if (noise < coverage * 0.94) discard;
+	}
+	ALBEDO = COLOR.rgb;
+	SPECULAR = 0.0;
+}
+"""
+		node.material_override=_screen
 	node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(node)
 	return out
@@ -46,6 +69,8 @@ func _light(p:Vector3,size:Vector3,c:Color,rotation3:=Basis.IDENTITY)->void:
 func sync(b,t:float)->void:
 	_count=0
 	_marks=0
+	if _screen:
+		_screen.set_shader_parameter("hero",b.player+Vector3.UP*1.34)
 	var c=b.campaign
 	match b.stage:
 		0:
