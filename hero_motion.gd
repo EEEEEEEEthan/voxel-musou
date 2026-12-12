@@ -343,14 +343,16 @@ func _contact_lift(part:MeshInstance3D,terrain)->float:
 	return lift
 
 # 姿态计算在主角局部平面进行。结算时再按真实地形修正落点，不能移动战斗坐标。
-func fit_ground(terrain,fall:float)->void:
+func fit_ground(terrain,fall:float,recovering:=false)->void:
 	if fall<=0:
 		var inverse:=_body.global_transform.affine_inverse()
 		for i in 2:
 			var boot:=_boots[i]
 			# 两脚分别沿坡面旋转，鞋尖与后跟都必须在雪面以上。
 			boot.global_basis=Basis(terrain.ground_tilt(boot.global_position))*boot.global_basis
-			boot.position+=inverse.basis*Vector3.UP*(_contact_lift(boot,terrain)+0.018)
+			var lift:=_contact_lift(boot,terrain)+0.018
+			# 收招尚未落下的一脚只防穿插，不提前吸到地面。
+			boot.position+=inverse.basis*Vector3.UP*(maxf(lift,0) if recovering else lift)
 			_link(_legs[i],_legs[i].position,boot.position)
 		return
 	# 倒地后沿接触面倾斜，取各部件在坡上的最低支点，避免肩背、头盔陷地。

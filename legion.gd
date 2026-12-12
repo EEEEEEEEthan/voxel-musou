@@ -134,8 +134,7 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 	elif b.result == "win":
 		var pose := minf(1,b.progress+end_time*1.25)
 		hero.pose(t,0,"idle" if pose == 1 else b.action,pose,b.combo)
-		if pose==1:
-			hero.fit_ground(b.campaign.terrain,0)
+		hero.fit_ground(b.campaign.terrain,0,pose<1)
 	else:
 		hero.pose(t,running,b.action,b.progress,b.combo)
 	var boss := b.boss

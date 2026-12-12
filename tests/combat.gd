@@ -185,6 +185,8 @@ func _epilogue():
 	b.boss.fall=0.55
 	camera.begin(b,true)
 	camera.follow(b,1.0/30)
+	b._start_move("counter",0)
+	b.progress=0.4
 	b.result="win"
 	camera.end_shot(b)
 	var max_turn:=0.0
@@ -198,15 +200,15 @@ func _epilogue():
 			for index in range(1,20):
 				var p:Vector3=(b.player+Vector3.UP*0.2).lerp(camera.position,index/20.0)
 				min_clearance=minf(min_clearance,p.y-land.height(p))
-		if frame in [6,15,26,32,39,70]:
+		if frame in [1,6,12,14,15,26,32,39,70]:
 			army.draw_army(t,1.0/30,camera,false,t)
-			if t>=0.86:
-				for boot:MeshInstance3D in army.hero._boots:
-					var sole:=INF
-					for v:Vector3 in boot.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
-						var p:=boot.global_transform*v
-						sole=minf(sole,p.y-land.height(p))
-					check(sole>=0 and sole<0.04,"左右脚分别贴坡且不穿地")
+			for boot:MeshInstance3D in army.hero._boots:
+				var sole:=INF
+				for v:Vector3 in boot.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+					var p:=boot.global_transform*v
+					sole=minf(sole,p.y-land.height(p))
+				check(sole>=0 and (t<0.5 or sole<0.04),"收招不穿地，左右脚分别贴坡")
+				if t>=0.5:
 					for index in range(1,40):
 						var ray:=boot.global_position.lerp(camera.position,index/40.0)
 						min_clearance=minf(min_clearance,ray.y-land.height(ray))
