@@ -122,20 +122,25 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 	hero.position = b.player
 	hero.rotation.y = atan2(-b.face.x, -b.face.z) if menu else lerp_angle(hero.rotation.y, atan2(-b.face.x,-b.face.z),1-exp(-25*dt))
 	if b.result == "lose":
+		hero.basis = Basis(Vector3.UP,atan2(-b.face.x,-b.face.z))
 		hero.pose(t,0,"dead",minf(1,end_time),1)
+		hero.fit_ground(b.campaign.terrain,end_time)
 	elif b.result == "win":
 		var pose := minf(1,b.progress+end_time*1.25)
 		hero.pose(t,0,"idle" if pose == 1 else b.action,pose,b.combo)
+		if pose==1:
+			hero.fit_ground(b.campaign.terrain,0)
 	else:
 		hero.pose(t,running,b.action,b.progress,b.combo)
 	var boss := b.boss
-	enemy.visible = (boss.hp > 0 or boss.fall > 0) and end_time < 1.24
+	enemy.visible = boss.hp > 0 or boss.fall > 0
 	enemy.position = boss.pos
-	if end_time > 0:
-		enemy.position.y -= 4.0*smoothstep(0.64,1.24,end_time)
-	enemy.rotation.y = atan2(-boss.face.x, -boss.face.z)
+	enemy.basis = Basis(Vector3.UP,atan2(-boss.face.x, -boss.face.z))
 	if boss.hp <= 0:
-		enemy.pose(t,0,"dead",minf(1,1-boss.fall/0.55+end_time),1)
+		var fall := clampf(1-boss.fall/0.55+end_time,0,1)
+		enemy.pose(t,0,"dead",fall,1)
+		if enemy.visible:
+			enemy.fit_ground(b.campaign.terrain,fall)
 	elif boss.stun > 0:
 		enemy.pose(t,0,"hit",0.5,1)
 	elif boss.wind > 0 or boss.recovery > 0 or boss.dash > 0:

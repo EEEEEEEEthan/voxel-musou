@@ -13,6 +13,7 @@ func _ready() -> void:
 	_fire_post()
 	_checkpoint()
 	_camera()
+	_epilogue()
 	print("战斗测试完成，失败：",failures)
 	await get_tree().process_frame
 	get_tree().current_scene.quit_game(1 if failures else 0)
@@ -165,4 +166,51 @@ func _camera():
 		camera.follow(b,0.033)
 	check(camera.position.z>short,"离墙回弹")
 	check(camera.position.y>b.campaign.terrain.height(camera.position),"镜头高于地表")
+	camera.free()
+
+func _epilogue():
+	var b:=Battle.new(1,1,1)
+	var land=b.campaign.terrain
+	var camera:=Camera.new()
+	var army:=preload("res://legion.gd").new()
+	add_child(camera)
+	add_child(army)
+	army.build(b)
+	b.player=land.at(-10,-35)
+	b.face=Vector3.LEFT
+	b.boss.pos=land.at(-8,-34)
+	b.boss.face=Vector3.RIGHT
+	b.boss.hp=0
+	b.boss.fall=0.55
+	camera.begin(b,true)
+	camera.follow(b,1.0/30)
+	b.result="win"
+	camera.end_shot(b)
+	var max_turn:=0.0
+	var min_clearance:=INF
+	for frame in range(1,91):
+		var t:=frame/30.0
+		var before:=camera.basis.z
+		camera.epilogue(b,1.0/30,t)
+		max_turn=maxf(max_turn,rad_to_deg(camera.basis.z.angle_to(before)))
+		if t>0.5:
+			for index in range(1,20):
+				var p:Vector3=(b.player+Vector3.UP*0.2).lerp(camera.position,index/20.0)
+				min_clearance=minf(min_clearance,p.y-land.height(p))
+		if frame in [6,15,26,32,39,70]:
+			army.draw_army(t,1.0/30,camera,false,t)
+			check(army.enemy.visible,"结算期间倒地敌将不下沉消失")
+			var low:=INF
+			for part:MeshInstance3D in army.enemy.find_children("*","MeshInstance3D",true,false):
+				if not part.is_visible_in_tree() or not part.mesh or part.mesh.get_surface_count()==0:
+					continue
+				var transform:=part.global_transform
+				var points:PackedVector3Array=part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+				for v in points:
+					var world:=transform*v
+					low=minf(low,world.y-land.height(world))
+			check(low>=-0.03 and low<0.25,"倒地姿态贴坡，最低间隙 %.3f 米"%low)
+	check(max_turn<10 and min_clearance>0.1,"雪坡胜利环绕保持连续和脚部视线")
+	print("雪坡环绕最大转角 %.2f 度，脚部视线最小余量 %.2f 米"%[max_turn,min_clearance])
+	army.free()
 	camera.free()

@@ -323,6 +323,32 @@ func _link(joint:MeshInstance3D,start:Vector3,end:Vector3)->void:
 	var local:=Basis(Quaternion(Vector3.DOWN,axis.normalized()))
 	local.y*=axis.length()/0.382
 	joint.transform=Transform3D(local,start)
+
+# 姿态计算在主角局部平面进行。结算时再按真实地形修正落点，不能移动战斗坐标。
+func fit_ground(terrain,fall:float)->void:
+	if fall<=0:
+		var inverse:=_body.global_transform.affine_inverse()
+		for i in 2:
+			var boot:=_boots[i]
+			var ankle:=boot.global_position
+			var lift:float=terrain.height(ankle)-position.y
+			boot.position+=inverse.basis*Vector3.UP*lift
+			_link(_legs[i],_legs[i].position,boot.position)
+		return
+	# 倒地后沿接触面倾斜，取各部件在坡上的最低支点，避免肩背、头盔陷地。
+	var dx:float=terrain.height(position+Vector3.LEFT*0.5)-terrain.height(position+Vector3.RIGHT*0.5)
+	var dz:float=terrain.height(position+Vector3.FORWARD*0.5)-terrain.height(position+Vector3.BACK*0.5)
+	var tilt:=Quaternion(Vector3.UP,Vector3(dx,1,dz).normalized())
+	basis=Basis(Quaternion.IDENTITY.slerp(tilt,smoothstep(0,0.55,fall)))*basis
+	var clearance:=-INF
+	for part:MeshInstance3D in [_body,_head,_hair,_cape,_hem]+_arms+_cuffs+_boots+_legs+_weapons:
+		var bounds:=part.get_aabb()
+		var world:=part.global_transform
+		for corner in 8:
+			var p:=world*bounds.get_endpoint(corner)
+			clearance=maxf(clearance,terrain.height(p)-p.y)
+	position.y+=clearance+0.025
+
 func _arm(i:int,hand:Vector3)->void:
 	var s:=i*2-1
 	var shoulder:=Vector3(s*0.479,0.637,0)

@@ -15,6 +15,7 @@ var _end_focus := Vector3.ZERO
 var _end_start := 0.0
 var _end_yaw := 0.0
 var _end_fov := 0.0
+var _end_lift := 0.0
 var _last_hand := 1.0
 var _event_side := 1.0
 var _focus_pull := Vector3.ZERO
@@ -169,14 +170,39 @@ func end_shot(b: Battle):
 	_end_start = atan2(_end_offset.x,_end_offset.z)
 	_end_yaw = atan2(b.face.x,b.face.z) + 0.38
 	_end_fov = fov
+	_end_lift = 0.0
+	if b.result != "win":
+		return
+	# 环绕前预扫整条弧线，以左右脚为近端，镜头两侧为远端。
+	# 一次求出整段摇臂高度，避免逐帧跨越坡脊时突然缩臂或上下跳动。
+	var terrain = b.campaign.terrain
+	var start_radius := Vector2(_end_offset.x,_end_offset.z).length()
+	for step in 21:
+		var k := step/20.0
+		var angle := lerp_angle(_end_start,_end_yaw,k)+k*0.08
+		var side := Vector3.RIGHT.rotated(Vector3.UP,angle)
+		var back := Vector3.BACK.rotated(Vector3.UP,angle)
+		var distance := lerpf(start_radius,5.4,k)
+		for flank:int in [-1,0,1]:
+			var foot:Vector3 = b.player+side*flank*0.53
+			foot.y = terrain.height(foot)+0.15
+			var eye := b.player+back*distance+side*flank*0.85
+			for slice in range(1,13):
+				var t := slice/12.0
+				var point := foot.lerp(eye,t)
+				var rise:float = terrain.height(point)+0.12+t*1.35-point.y
+				_end_lift = maxf(_end_lift,rise/t)
 
 func epilogue(b: Battle, dt: float, time: float):
 	var k := smoothstep(0.0,2.45,time)
 	var victory := b.result == "win"
 	var pivot := b.player+Vector3.UP*1.5
 	var y := lerp_angle(_end_start,_end_yaw,k)+sin(time*0.41)*k*0.08
-	var radius := lerpf(Vector2(_end_offset.x,_end_offset.z).length(),5.1 if victory else 3.5,k)
-	var height := lerpf(_end_offset.y,0.06 if victory else 6.0,k)
+	var radius := lerpf(Vector2(_end_offset.x,_end_offset.z).length(),5.4 if victory else 3.5,k)
+	var height := lerpf(_end_offset.y,0.78 if victory else 6.0,k)
+	if victory:
+		var clearance := maxf(_end_lift-1.5,0.78)
+		height = lerpf(height,maxf(height,clearance),smoothstep(0.0,0.48,time))
 	var target := Vector3(-1.51 if victory else -1.0,0 if victory else -1.1,0).rotated(Vector3.UP,y)
 	var focus := _end_focus.lerp(pivot+target,k)
 	fov = lerpf(_end_fov,41.0,k)
