@@ -4,18 +4,18 @@ var obstacles: Array[AABB] = []
 
 const SKY_SHADER := preload("res://world_sky.gdshader")
 const WIND_SHADER := preload("res://world_wind.gdshader")
-const DOOR := AABB(Vector3(-12.5, 0, -156.5), Vector3(25, 10, 3.0))
+const DOOR := AABB(Vector3(-20, 0, -250.5), Vector3(40, 12, 4.8))
 const WOOD := Color("744331")
 const BEAM := Color("462931")
 const RED := Color("a53924")
 const GOLD := Color("ffb743")
 const TILES := Color("303a4b")
 const SNOW := Color("dfedf7")
-const SCALE := 6
-const MAP := 256
-const OX := 128
-const OZ := 192
-const CHUNK := 32
+const SCALE := 4
+const MAP := 384
+const OX := 160
+const OZ := 320
+const CHUNK := 48
 const GROUND := Rect2i(0, 0, MAP * SCALE, MAP * SCALE)
 
 enum Batch { SOLID, DETAIL, GATE, WIND, HALO }
@@ -126,9 +126,9 @@ func _lighting() -> void:
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_depth_begin = 18
-	env.fog_depth_end = 420
-	env.fog_depth_curve = 1.48
+	env.fog_depth_begin = 28
+	env.fog_depth_end = 680
+	env.fog_depth_curve = 1.42
 	env.fog_density = 1.0
 	env.fog_light_color=[Color("ea906b"),Color("729bda"),Color("f2c78c"),Color("d38f88")][_stage]
 	env.fog_sky_affect = 0.0
@@ -184,11 +184,11 @@ func _flush() -> void:
 		if mm.use_custom_data:
 			node.extra_cull_margin = 36.0
 		if i == Batch.DETAIL:
-			node.visibility_range_end = 90.0
-			node.visibility_range_end_margin = 12.0
+			node.visibility_range_end = 120.0
+			node.visibility_range_end_margin = 16.0
 		elif i == Batch.WIND or i == Batch.HALO:
-			node.visibility_range_end = 160.0
-			node.visibility_range_end_margin = 18.0
+			node.visibility_range_end = 220.0
+			node.visibility_range_end_margin = 24.0
 		_root.add_child(node)
 		_meshes[i] = node
 	_buffers.clear()
@@ -243,9 +243,9 @@ func _paint_field() -> void:
 	_ground = Image.create_empty(GROUND.size.x, GROUND.size.y, false, Image.FORMAT_RGBA8)
 	_shade = Image.create_empty(GROUND.size.x, GROUND.size.y, false, Image.FORMAT_RGBA8)
 	_ground.fill(_soil)
-	for i in 9000:
-		_paint(_rand(-140, 140), _rand(-220, 55), _rand(0.8, 9), _rand(0.4, 3.2), _tint(_soil, 0.09))
-	for i in range(-420, 100):
+	for i in 11000:
+		_paint(_rand(-220, 220), _rand(-340, 80), _rand(0.8, 9), _rand(0.4, 3.2), _tint(_soil, 0.09))
+	for i in range(-650, 140):
 		var z := i * 0.5
 		var center:float=_terrain.road_x(z)
 		if _stage!=2:
@@ -253,17 +253,17 @@ func _paint_field() -> void:
 				var flank:float=side*_terrain.flank_x(z)
 				_paint(flank,z,13.0,0.5,_tint(_soil.lerp(_road,0.78),0.05))
 				_paint(flank+3.2,z,0.8,0.5,_road.darkened(0.1))
-		var width := 22.0 + 4.0 * cos(z * 0.09) + _rand(0, 5)
+		var width := 28.0 + 5.0 * cos(z * 0.06) + _rand(0, 6)
 		_paint(center, z, width + 6, 0.5, _soil.lerp(_road, 0.55))
 		_paint(center, z, width, 0.5, _tint(_road, 0.024))
 		for side in [-1, 1]:
-			_paint(center + side * 8.5, z, 5.2, 0.5, _road.lightened(0.055))
+			_paint(center + side * 12.0, z, 7.0, 0.5, _road.lightened(0.055))
 			for rut in [-1, 1]:
 				if _rng.randf() < 0.85:
-					_paint(center + side * 8.5 + rut * 1.8, z, 0.4, 0.5, _road.darkened(_rand(0.06, 0.15)))
+					_paint(center + side * 12.0 + rut * 2.4, z, 0.5, 0.5, _road.darkened(_rand(0.06, 0.15)))
 	for i in 14000:
-		var x := _rand(-100, 100)
-		var z := _rand(-195, 40)
+		var x := _rand(-160, 160)
+		var z := _rand(-300, 60)
 		var px := clampi(int((x + OX) * SCALE), 0, GROUND.size.x - 1)
 		var pz := clampi(int((z + OZ) * SCALE), 0, GROUND.size.y - 1)
 		var c := _ground.get_pixel(px, pz)
@@ -288,8 +288,8 @@ func _finish_ground() -> void:
 		for col in range(0, _terrain.WIDTH - 1, CHUNK):
 			var node := MeshInstance3D.new()
 			node.mesh = _terrain.chunk_mesh(mat, col, row, CHUNK)
-			node.visibility_range_end = 280.0
-			node.visibility_range_end_margin = 24.0
+			node.visibility_range_end = 420.0
+			node.visibility_range_end_margin = 36.0
 			node.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 			_root.add_child(node)
 	_ground = null
@@ -337,62 +337,62 @@ func _fieldworks()->void:
 		_river()
 func _river()->void:
 	var z:float=_terrain.FORD_Z
-	_box(0,-1.1,z,190,0.28,28,Color("47869b"))
+	_box(0,-1.3,z,300,0.32,40,Color("47869b"))
 	for i in 360:
-		_box(_rand(-88,88),-0.95,z+_rand(-13,13),_rand(0.8,4.0),0.04,0.28,_tint(Color("9fc2c5"),0.3))
+		_box(_rand(-140,140),-1.1,z+_rand(-20,20),_rand(0.8,4.0),0.04,0.28,_tint(Color("9fc2c5"),0.3))
 	for x in _terrain.BRIDGES:
 		for j in 40:
-			_box(x,-0.1,z-13+j*0.65,12.5,0.3,0.7,_tint(Color("995737"),0.17))
+			_box(x,-0.1,z-20+j*1.0,18,0.35,1.0,_tint(Color("995737"),0.17))
 		for side in [-1,1]:
-			_box(x+side*5.8,0.1,z,0.55,0.25,28,BEAM)
+			_box(x+side*9.0,0.12,z,0.7,0.3,40,BEAM)
 			for end in [-1,1]:
-				var px:float=x+side*6.6
-				_box(px,0.55,z+end*13.5,0.9,4.2,0.9,RED)
-				_box(px,2.7,z+end*13.5,1.05,0.4,1.05,GOLD)
-			_banner(x+side*6.9,0,z+13.5,8.5,1.8)
+				var px:float=x+side*10.5
+				_box(px,0.7,z+end*20,1.2,5.0,1.2,RED)
+				_box(px,3.3,z+end*20,1.3,0.5,1.3,GOLD)
+			_banner(x+side*11,0,z+20,10,2.2)
 func _fort() -> void:
-	obstacles.append(AABB(Vector3(-12.5, 10, -161.5), Vector3(25, 3, 14)))
+	obstacles.append(AABB(Vector3(-12.5, 10, -258), Vector3(25, 3, 14)))
 	for side in [-1, 1]:
-		var x: float = side * 81.25
-		_box(x, 6.0, -155, 138, 12, 12.5, _stone.darkened(0.24))
-		_block(x, -155, 138, 12, 14)
-		_shadow(x, -155, 138, 14, 8)
+		var x: float = side * 130
+		_box(x, 7.0, -248, 220, 14, 18, _stone.darkened(0.24))
+		_block(x, -248, 220, 14, 22)
+		_shadow(x, -248, 220, 22, 10)
 		for row in 10:
 			for col in 28:
 				var bx: float = side * (15.5 + 4.8 * col + (row % 2) * 2.2)
 				var color := _tint(_stone.darkened(0.19 - row * 0.018))
-				_box(bx, 0.6 + row * 1.15, -148.7, 4.6, 1.1, _rand(0.35, 0.7), color)
-		_box(x, 0.6, -155, 138, 1.2, 14, _stone.darkened(0.25))
-		_box(x, 11.2, -155, 138, 0.45, 14, _stone.lightened(0.1))
-		_box(x, 11.9, -155, 138, 0.5, 14.2, _stone.darkened(0.22))
+				_box(bx, 0.6 + row * 1.15, -238, 4.6, 1.1, _rand(0.35, 0.7), color)
+		_box(x, 0.6, -248, 138, 1.2, 14, _stone.darkened(0.25))
+		_box(x, 11.2, -248, 138, 0.45, 14, _stone.lightened(0.1))
+		_box(x, 11.9, -248, 138, 0.5, 14.2, _stone.darkened(0.22))
 		for j in range(24, 140, 4):
-			_box(side * j, 12.8, -149.5, 2.4, 1.6, 1.8, _tint(_stone))
-			_box(side * j, 13.7, -149.5, 2.6, 0.3, 2.0, SNOW if _stage == 1 else _stone.lightened(0.1))
+			_box(side * j, 12.8, -239, 2.4, 1.6, 1.8, _tint(_stone))
+			_box(side * j, 13.7, -239, 2.6, 0.3, 2.0, SNOW if _stage == 1 else _stone.lightened(0.1))
 		for j in [16.75, 47.5, 85.0, 120.0]:
 			var bx: float = side * j
-			_block(bx, -148.25, 7.25, 12, 4.25)
-			_box(bx, 6.0, -148.25, 7.2, 12, 4.1, _stone.darkened(0.22))
+			_block(bx, -237, 7.25, 12, 4.25)
+			_box(bx, 6.0, -237, 7.2, 12, 4.1, _stone.darkened(0.22))
 			for row in 6:
-				_box(bx, row * 1.9 + 0.9, -146.2, 6.8, 1.8, 0.5, _tint(_stone))
-			_box(bx, 12.1, -147.5, 7.8, 0.5, 5.0, _stone.lightened(0.08))
-		_brazier(side * 17.5, 0, -145.25, 1.6, true)
-		_block(side * 17.5, -145.25, 4, 3, 4)
-		_shadow(side * 17.5, -145.25, 4, 4, 2.5)
+				_box(bx, row * 1.9 + 0.9, -234, 6.8, 1.8, 0.5, _tint(_stone))
+			_box(bx, 12.1, -236, 7.8, 0.5, 5.0, _stone.lightened(0.08))
+		_brazier(side * 17.5, 0, -232, 1.6, true)
+		_block(side * 17.5, -232, 4, 3, 4)
+		_shadow(side * 17.5, -232, 4, 4, 2.5)
 		for j in [35, 60, 102]:
 			_banner(side * j, 12.0, -150, 8.0, 2.2)
 			_brazier(side * (j + 4), 12.0, -150, 1.0, j == 60)
-		_banner(side * 26.75, 0, -146.75, 14, 3.4)
-		_block(side * 26.75, -146.75, 1, 14, 1)
-		_tower(side * 80, 12.0, -155, 18.0, 12.0, 2 if _stage == 0 else 1)
+		_banner(side * 26.75, 0, -235, 14, 3.4)
+		_block(side * 26.75, -235, 1, 14, 1)
+		_tower(side * 80, 12.0, -248, 18.0, 12.0, 2 if _stage == 0 else 1)
 		for j in 3:
-			var z := -176.25 - j * 21
+			var z := -282 - j * 21
 			_block(side * 37.5, z, 27.5, 9, 16)
 			_box(side * 37.5, 1.6, z, 27.5, 3.2, 16, _stone)
 			_tower(side * 37.5, 3.2, z, 20, 12, 1)
-	_box(0, 11.3, -155, 25, 2.3, 13, _stone)
+	_box(0, 11.3, -248, 25, 2.3, 13, _stone)
 	_box(0, 10.5, -148.15, 26.5, 0.85, 1.2, BEAM)
 	_box(0, 11.0, -148.1, 28, 0.16, 1.4, GOLD)
-	_box(0, 12.1, -155, 40, 0.85, 16, _stone.darkened(0.25))
+	_box(0, 12.1, -248, 40, 0.85, 16, _stone.darkened(0.25))
 	_box(0, 11.5, -145.1, 8.5, 1.8, 0.45, GOLD)
 	_box(0, 11.5, -144.7, 8.0, 1.5, 0.2, BEAM)
 	_box(0, 11.85, -144.5, 1.6, 0.14, 0.14, GOLD)
@@ -405,25 +405,25 @@ func _fort() -> void:
 		_box(side * 2.6, 11.5, -144.5, 2.0, 0.12, 0.14, GOLD)
 		_box(side * 3.1, 11.7, -144.5, 0.14, 0.36, 0.14, GOLD)
 		_box(side * 2.8, 11.9, -144.5, 0.7, 0.12, 0.14, GOLD)
-	_tower(0, 12.5, -155, 32, 16, 2 if _stage != 2 else 1)
+	_tower(0, 12.5, -248, 32, 16, 2 if _stage != 2 else 1)
 	if _stage == 0:
 		obstacles.append(DOOR)
-		_box(0, 5, -155.4, 25, 10, 2.1, BEAM, Batch.GATE)
+		_box(0, 5, -248.4, 25, 10, 2.1, BEAM, Batch.GATE)
 		for j in 20:
 			var x := -11.7 + j * 1.2
-			_box(x, 5, -154.4, 1.1, 9.9, 0.35, _tint(Color("9f3824")), Batch.GATE)
+			_box(x, 5, -247, 1.1, 9.9, 0.35, _tint(Color("9f3824")), Batch.GATE)
 			for y in [0.8, 3.2, 7.2, 9.4]:
-				_box(x, y, -154.0, 0.28, 0.28, 0.32, GOLD, Batch.GATE)
+				_box(x, y, -246.4, 0.28, 0.28, 0.32, GOLD, Batch.GATE)
 		for side in [-1, 1]:
-			_box(side * 0.28, 5, -154.1, 0.4, 10, 0.4, BEAM, Batch.GATE)
+			_box(side * 0.28, 5, -246.5, 0.4, 10, 0.4, BEAM, Batch.GATE)
 			for y in [0.8, 3.2, 7.2, 9.4]:
 				_box(side * 6.3, y, -154.2, 12.2, 0.5, 0.35, BEAM, Batch.GATE)
 			var x: float = side * 3.4
-			_box(x, 5.4, -154.0, 2.2, 1.7, 0.32, BEAM, Batch.GATE)
-			_box(x, 5.4, -153.8, 1.6, 1.3, 0.35, GOLD, Batch.GATE)
-			_box(x, 4.3, -153.7, 1.2, 0.22, 0.22, GOLD, Batch.GATE)
+			_box(x, 5.4, -246.4, 2.2, 1.7, 0.32, BEAM, Batch.GATE)
+			_box(x, 5.4, -246, 1.6, 1.3, 0.35, GOLD, Batch.GATE)
+			_box(x, 4.3, -245.9, 1.2, 0.22, 0.22, GOLD, Batch.GATE)
 			for k in [-1, 1]:
-				_box(x + k * 0.5, 4.75, -153.7, 0.22, 0.9, 0.22, GOLD, Batch.GATE)
+				_box(x + k * 0.5, 4.75, -245.9, 0.22, 0.9, 0.22, GOLD, Batch.GATE)
 
 
 func _tower(x: float, y: float, z: float, w: float, d: float, levels: int) -> void:
@@ -512,76 +512,76 @@ func _surroundings() -> void:
 	var rock:Color=[Color("665567"),Color("445273"),Color("496262"),Color("5d4057")][_stage]
 	for i in 160:
 		var a := TAU * i / 160
-		var x := sin(a) * 250
-		var z := -55 - cos(a) * 250
+		var x := sin(a) * 400
+		var z := -88 - cos(a) * 400
 		var h := (36 + 14 * sin(8 * a) + 7 * cos(17 * a)) * _rand(0.85, 1.15)
-		if z < -180:
-			h *= lerpf(0.44, 1.0, smoothstep(90, 170, absf(x)))
+		if z < -288:
+			h *= lerpf(0.44, 1.0, smoothstep(140, 270, absf(x)))
 		var c := _tint(rock, 0.24)
 		_box(x, h * 0.5 - 8, z, 28, h + 16, 32, c)
 		_box(x, h, z, 18, 8, 20, SNOW if _stage == 1 else c)
 		if i % 2 == 0:
 			_box(x * 0.79, h * 0.24 - 8, -55 + (z + 55) * 0.79, 30, h * 0.48 + 16, 36, _tint(rock))
 	for side in [-1, 1]:
-		_box(side * 150, -2.0, -60, 80, 4, 320, _soil)
+		_box(side * 240, -2.0, -96, 120, 4, 500, _soil)
 		for i in 28:
-			var z := 45 - i * 10.0
+			var z := 70 - i * 14.0
 			var h := _rand(6, 22)
-			_box(side * 150, h * 0.5, z, 28, h, 14, _tint(rock))
-			_box(side * 150, h, z, 28.2, 1.0, 14.2, SNOW if _stage == 1 else _soil)
-			_tree(side * _rand(110, 130), z, _rand(1.1, 2.2))
+			_box(side * 240, h * 0.5, z, 40, h, 20, _tint(rock))
+			_box(side * 240, h, z, 40.2, 1.0, 20.2, SNOW if _stage == 1 else _soil)
+			_tree(side * _rand(170, 210), z, _rand(1.2, 2.4))
 		for i in 8:
-			var z := 28.0 - i * 28
-			var x: float = side * 95
+			var z := 45.0 - i * 42
+			var x: float = side * 150
 			_tent(x, z, 1.35 if _stage != 2 else 1.55)
-			_banner(side * 88, 0, z - 8, 9.5, 3.0)
-			_block(side * 88, z - 8, 0.8, 9.5, 0.8)
-			_brazier(side * 88, 0, z + 8, 1.3, i % 2 == 0)
-			_block(side * 88, z + 8, 2.2, 2.5, 2.2)
-			_shadow(side * 88, z + 8, 2.0, 2.0, 2.4)
-			_tree(side * 100, z - 12, _rand(1.0, 1.6))
-			_block(side * 100, z - 12, 1.6, 8, 1.6)
-		_palisade(side * 110, -55, 160, true)
-		_palisade(side * 65, 42, 70, false)
-		_block(side * 110, -55, 1.4, 4.5, 160)
-		_block(side * 65, 42, 70, 4.5, 1.4)
-		_tower(side * 80, 7, 45, 14, 11, 1)
-		_box(side * 80, 3.5, 45, 14, 7, 11, WOOD)
-		for j in [32, 55]:
-			_banner(side * j, 0, 40, 10, 2.6)
-			_brazier(side * (j + 4), 0, 40, 1.3, false)
-	_box(0, -2.0, -250, 280, 4, 48, _soil)
-	_box(0, -2.0, 90, 280, 4, 60, _soil)
-	_box(0, 3.5, -215, 100, 7, 8, _stone)
-	_tower(0, 7.0, -215, 24, 10, 1)
-	_box(0, 4.5, 75, 85, 9, 14, _stone)
-	_tower(0, 9.0, 75, 30, 16, 1)
+			_banner(side * 140, 0, z - 12, 11, 3.4)
+			_block(side * 140, z - 12, 1.0, 11, 1.0)
+			_brazier(side * 140, 0, z + 12, 1.5, i % 2 == 0)
+			_block(side * 140, z + 12, 2.8, 3.0, 2.8)
+			_shadow(side * 140, z + 12, 2.5, 2.5, 3.0)
+			_tree(side * 160, z - 18, _rand(1.1, 1.8))
+			_block(side * 160, z - 18, 2.0, 10, 2.0)
+		_palisade(side * 176, -88, 240, true)
+		_palisade(side * 104, 67, 100, false)
+		_block(side * 176, -88, 2.0, 6.0, 240)
+		_block(side * 104, 67, 100, 6.0, 2.0)
+		_tower(side * 128, 8, 70, 18, 14, 1)
+		_box(side * 128, 4.0, 70, 18, 8, 14, WOOD)
+		for j in [50, 88]:
+			_banner(side * j, 0, 64, 12, 3.0)
+			_brazier(side * (j + 6), 0, 64, 1.5, false)
+	_box(0, -2.0, -400, 420, 4, 70, _soil)
+	_box(0, -2.0, 140, 420, 4, 90, _soil)
+	_box(0, 3.5, -344, 150, 8, 12, _stone)
+	_tower(0, 8.0, -344, 32, 14, 1)
+	_box(0, 5.0, 120, 130, 10, 20, _stone)
+	_tower(0, 10.0, 120, 40, 22, 1)
 	match _stage:
 		0:
 			for side in [-1, 1]:
-				_box(side * 110, 10, -172, 22, 22, 22, _stone)
-				_tower(side * 110, 22, -172, 24, 16, 2)
-				_brazier(side * 95, 14, -155, 2.4, true)
+				_box(side * 176, 12, -275, 32, 28, 32, _stone)
+				_tower(side * 176, 28, -275, 32, 22, 2)
+				_brazier(side * 152, 16, -248, 2.8, true)
 		1:
-			_box(-55, 9, -220, 34, 18, 34, rock)
-			_box(-55, 18, -220, 36, 1.8, 36, SNOW)
-			_tower(-55, 18.5, -220, 28, 24, 4)
+			_box(-88, 10, -352, 50, 22, 50, rock)
+			_box(-88, 22, -352, 54, 2.2, 54, SNOW)
+			_tower(-88, 22.5, -352, 40, 32, 4)
 			for i in 12:
-				var x := _rand(50, 65)
-				_tree(x, -160 - i * 4, _rand(1.8, 2.6))
-				_block(x, -160 - i * 4, 2.4, 12, 2.4)
+				var x := _rand(80, 104)
+				_tree(x, -256 - i * 6, _rand(2.0, 2.8))
+				_block(x, -256 - i * 6, 3.2, 14, 3.2)
 		2:
-			_box(0,2.0,-205,160,0.25,16,Color("639a9c"))
-			_box(-17.5,2.4,-200,9,1.0,14,WOOD)
-			_box(-17.5,8.5,-202,0.3,12,0.3,BEAM)
+			_box(0,2.0,-328,240,0.3,24,Color("639a9c"))
+			_box(-28,2.6,-320,14,1.2,20,WOOD)
+			_box(-28,9.5,-323,0.4,16,0.4,BEAM)
 			for i in 6:
-				_box(-17.5,5.5+i*1.2,-202.5,9.2-i*0.55,1.1,0.3,Color("ffdc96"))
+				_box(-28,6.5+i*1.4,-323.5,14-i*0.8,1.3,0.4,Color("ffdc96"))
 		3:
 			for side in [-1,1]:
 				for j in 4:
-					var x:float=side*(28+j*18)
-					_tower(x,0,-208,10,8,1)
-					_brazier(x,5,-205,2.2,true)
+					var x:float=side*(45+j*28)
+					_tower(x,0,-333,14,11,1)
+					_brazier(x,6,-328,2.6,true)
 
 
 func _palisade(x: float, z: float, length: int, along_z: bool) -> void:
@@ -633,9 +633,9 @@ func _tree(x: float, z: float, s: float) -> void:
 
 
 func _cover() -> void:
-	for i in 900:
-		var x := _rand(-95, 95)
-		var z := _rand(-150, 40)
+	for i in 1100:
+		var x := _rand(-150, 150)
+		var z := _rand(-240, 60)
 		var batch := Batch.SOLID if i < 220 else Batch.DETAIL
 		var y:float=_terrain.height(Vector3(x,0,z))
 		if absf(x-_terrain.road_x(z))>_rand(12,28):
@@ -650,5 +650,5 @@ func _cover() -> void:
 	var fleck:Color=[GOLD,SNOW,Color("ff741c"),Color("ffad4f")][_stage]
 	for i in (1400 if _stage == 1 else 700):
 		var size := _rand(0.05, 0.13)
-		_box(_rand(-120, 120), _rand(0, 22), _rand(-200, 40), size, size * 0.6, size,
+		_box(_rand(-190, 190), _rand(0, 28), _rand(-320, 60), size, size * 0.6, size,
 				fleck, Batch.WIND, Vector4(3, _rand(1.0, 3.5), _rand(0, TAU), 0))

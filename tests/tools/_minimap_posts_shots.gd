@@ -15,8 +15,8 @@ func _ready()->void:
 	game.headless=false
 	game.screen="battle"
 	var c=game.b.campaign
-	var post:Dictionary=c.posts[1]
-	game.b.player=post.pos+Vector3(3,0,5)
+	var post:Dictionary=c.posts[2]
+	game.b.player=post.pos+Vector3(4,0,7)
 	for u in game.b.units:
 		if u.kind!=4 and u.hp>0 and u.pos.distance_squared_to(post.pos)<100:
 			u.hp=0
