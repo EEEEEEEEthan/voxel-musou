@@ -177,8 +177,8 @@ func _epilogue():
 	add_child(army)
 	army.build(b)
 	# 西路实战重放触发终结的位置，跨过雪谷的陡坡和谷底交界。
-	b.player=land.at(-8.902,-36.427)
-	b.boss.pos=land.at(-7.425,-34.436)
+	b.player=land.at(-22.25,-91.0)
+	b.boss.pos=land.at(-18.5,-86.0)
 	b.face=(b.boss.pos-b.player).slide(Vector3.UP).normalized()
 	b.boss.face=-b.face
 	b.boss.hp=0

@@ -588,7 +588,7 @@ func _control(dt: float, move: Vector3, held: Dictionary, tapped: Dictionary):
 	if not grounded():
 		desired *= 0.82 if action != "dive" else 1.0
 	speed = speed.lerp(desired, 1 - exp(-dt * 21))
-	var pace: float = campaign.terrain.pace(player,speed.normalized())
+	var pace: float = campaign.pace(self,speed.normalized())
 	player = constrain(player + speed*dt*pace,0.52)
 	rise -= GRAVITY * dt
 	air = maxf(0.0,air+rise*dt)

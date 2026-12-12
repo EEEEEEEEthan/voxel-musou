@@ -197,15 +197,28 @@ func _radar():
 	draw_arc(c,46,0,TAU,64,Color(WHITE,0.15),1,true)
 	var angle: float = game.camera.yaw
 	var origin := Vector2(b.player.x,b.player.z)
-	for i in range(0,b.units.size(),3):
+	var zoom := 0.58
+	for i in range(0,b.units.size(),5):
 		var u = b.units[i]
 		if u.hp <= 0:
 			continue
-		var d := (Vector2(u.pos.x,u.pos.z)-origin).rotated(angle)*1.45
+		var d := (Vector2(u.pos.x,u.pos.z)-origin).rotated(angle)*zoom
 		if d.length_squared() < 78*78:
 			draw_rect(Rect2(c+d,Vector2(3,3)),JADE if u.kind == 4 else Color("f4523a"))
+	for post in b.campaign.posts:
+		var d := (Vector2(post.pos.x,post.pos.z)-origin).rotated(angle)*zoom
+		if d.length_squared() >= 78*78:
+			continue
+		var tint := JADE if post.side > 0 else Color("f4523a")
+		draw_circle(c+d,5,tint)
+		if post.capture > 0.02:
+			draw_arc(c+d,7,-PI*0.5,-PI*0.5+TAU*post.capture,16,GOLD,2,true)
+	for pack in b.campaign.packs:
+		var d := (Vector2(pack.pos.x,pack.pos.z)-origin).rotated(angle)*zoom
+		if d.length_squared() < 78*78:
+			draw_rect(Rect2(c+d-Vector2(2,2),Vector2(4,4)),GOLD)
 	var p: Vector3 = b.goal()
-	var marker := (Vector2(p.x,p.z)-origin).rotated(angle)*1.45
+	var marker := (Vector2(p.x,p.z)-origin).rotated(angle)*zoom
 	draw_circle(c+marker.limit_length(76),6,GOLD)
 	draw_colored_polygon([c+Vector2(0,-9),c+Vector2(6,6),c+Vector2(0,3),c+Vector2(-6,6)],WHITE)
 	var north := c+Vector2.UP.rotated(angle)*92
@@ -293,10 +306,19 @@ func _hud():
 				_target(post+Vector3.UP*5.5,("东鼓 · 断骑 " if east else "西旗 · 断箭 ")+str(dist)+"m",false)
 	if goal.distance_to(b.player)>5.8 and not (mode==1 and b.point==0):
 		_target(goal + Vector3.UP*3.6,"%d m"%ceili(goal.distance_to(b.player)),false)
+	for post in b.campaign.posts:
+		var dist: float = post.pos.distance_to(b.player)
+		if dist < 6.5 or dist > 90:
+			continue
+		var tag := ("我军 · " if post.side > 0 else "敌军 · ")+str(post.label)
+		if post.capture > 0.05:
+			tag += "  %d%%"%int(post.capture*100)
+		_target(post.pos+Vector3.UP*5.2,tag,false)
 	if b.lock >= 0:
 		_target(b.units[b.lock].pos+Vector3.UP*1.65,"",true)
 	_radar()
 	_threats()
+	_post_bar()
 	if b.banner_time > 0:
 		_triumph(b.milestone,b.banner_time)
 	var dialogue: String = b.campaign.dialogue
@@ -325,6 +347,22 @@ func _hud():
 	for i in range(4,g.LABELS.size()):
 		hints += g.control_label(g.DEFAULTS.keys()[i])+" "+g.LABELS[i]+"    "
 	mid(hints+("Start 暂停" if g.device == "gamepad" else "Esc 暂停"),640,697,15,WHITE,4)
+
+func _post_bar():
+	var b = game.b
+	var nearest: Dictionary = {}
+	var best := 64.0
+	for post in b.campaign.posts:
+		var d: float = post.pos.distance_to(b.player)
+		if d < best and (post.capture > 0.02 or d < 8.0):
+			best = d
+			nearest = post
+	if nearest.is_empty():
+		return
+	panel(460,108,360,34,PLATE)
+	var tint := JADE if nearest.side > 0 else Color("ed4739")
+	text(("我军阵地  " if nearest.side > 0 else "敌军阵地  ")+nearest.label,470,128,16,tint,true)
+	bar(470,134,340,8,clampf(nearest.capture,0,1),GOLD if nearest.side < 0 else JADE)
 
 func _threats():
 	var b = game.b
