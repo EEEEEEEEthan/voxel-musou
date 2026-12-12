@@ -1,0 +1,448 @@
+extends RefCounted
+const COLUMN:=["孔秀","韩福","孟坦","卞喜","王植","秦琪"]
+const STATIONS:=["东岭关","洛阳","洛阳","汜水关","荥阳","黄河渡"]
+const CROSSING:=[0,1,1,2,3,4]
+const SALUTES:=[
+	"孔秀：没有丞相文书，谁也过不得东岭！",
+	"韩福：孟坦，引他到关前，我在高处接应！",
+	"孟坦：韩太守！且看我截他去路！",
+	"普净：将军，且看堂上！伏兵藏在帷后。",
+	"胡班：王植要烧驿馆！趁火未起，从北门走！",
+	"秦琪：渡船在此，你敢从我面前过河？"
+]
+const RAIDS:=[
+	[Vector2(-22,-21),-23,"寻回左军牙旗","简雍：坡下有面倒旗，或有夫人的消息。"],
+	[Vector2(21,-33),23,"重击东岭烽车","斥候：敌人靠烽火合围，先断了那团火！"],
+	[Vector2(0,-47),0,"夺回中军鼓","军士：鼓声一响，走散的弟兄就知道往哪去。"],
+	[Vector2(-23,-46),-23,"夺青釭剑","夏侯恩：识得丞相的青釭剑么？"],
+	[Vector2(23,-59),23,"井旁寻阿斗","糜夫人：孩子交给将军了，莫再回头！"],
+	[Vector2(-2,-63),0,"重击曹军大纛","赵云：斩了中军大纛，乱其号令！"],
+	[Vector2(23,-38),23,"击退追将","张飞：子龙，桥头交给我，你去断他追兵！"]
+]
+const ORDINAL:=["一","二","三","四","五","六","七"]
+const RALLY:=[
+	"军士：牙旗在此！东岭上却又点起狼烟了。",
+	"斥候：烟灭了！听，那边还有我军的鼓声！",
+	"简雍：西坡一骑佩剑，正往村庄去！",
+	"村人：将军找的人，在东边老井旁！",
+	"赵云：小主人，且在我怀里睡一会儿。",
+	"张飞：敌旗已倒，可还有追兵？",
+	"张飞：我乃燕人张翼德也！谁敢来决一死战？"
+]
+const FIELDS:=["won","objective","dialogue","progress","boss_name","boss_active","duel","ram_z","ram_hits","ram_kick","_timer","_work","_arena","_opened","_charge","_wind","_stagger","_line","_reply"]
+var terrain
+var won:=false
+var objective:=""
+var dialogue:=""
+var progress:=0.0
+var boss_name:=""
+var boss_active:=false
+var duel:=false
+var ram_z:=-12.0
+var ram_hits:=0
+var ram_kick:=0.0
+var _timer:=0.0
+var _work:=0.0
+var _arena:=Vector3.ZERO
+var _opened:=0
+var _charge:=0.0
+var _wind:=0.0
+var _stagger:=0.0
+var _line:=Vector3.ZERO
+var _reply:=""
+var _ranks:=PackedVector3Array()
+var _boss_health:=0.0
+var _station:=PackedInt32Array()
+var arena:Vector3:
+	get:return _arena
+var charge_direction:Vector3:
+	get:return _line
+var warning:float:
+	get:return _wind
+func setup(b)->void:
+	terrain=load("res://terrain.gd").new(b.stage)
+	b.player=terrain.at(0,9)
+	b.boss.hp=0
+	b.boss.pos=terrain.at(0,-74)
+	b.point=0
+	b.phase=0
+	_deploy(b)
+	match b.stage:
+		0:
+			objective="夺西坡烽台 · 近台压制守兵"
+			_say("孙坚：关下飞矢如雨！谁替我夺下西坡？","军士：走左边山道，先断敌人的号火！")
+		1:
+			objective="攀东岭 · 击破西凉战鼓"
+			_say("公孙瓒：鼓声一响，铁骑就从雪里杀出来！","张飞：先砸了鼓，再会一会那三姓家奴！")
+		2:
+			_rival(b)
+		3:
+			_ride(b)
+func _deploy(b)->void:
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=360+b.stage
+	for i in b.ENEMIES:
+		var rank:float=float(i)/b.ENEMIES
+		var flank:=1.0 if i%2 else -1.0
+		var col:=float((i/2)%19)
+		var x:=flank*(1.0+col*1.68)+rng.randf_range(-0.35,0.35)
+		var z:=-rank*54.0+rng.randf_range(-0.6,0.6)
+		var post:=-1
+		match b.stage:
+			0:
+				if col<4:
+					x*=0.68
+				elif col>10:
+					z=-12.0-rank*30.0+flank*8
+			1:
+				x*=0.8+rank*0.22
+				z-=absf(x)*0.23
+			2:
+				post=mini(4,int(rank*5))
+				var gate:Vector2=terrain.PASSES[post]
+				z=gate.y+1.25+fmod(rank*5,1.0)*11
+				x=clampf(x*0.8+gate.x,-33.0,33.0)
+			3:
+				z=-11.0-rank*59
+				if i%5<2:
+					x=flank*(17+fmod(col,10.0)*1.4)
+		var u=b.units[i]
+		u.pos=terrain.constrain(Vector3(x,0,z),0.5)
+		_ranks.append(u.pos)
+		_station.append(post)
+	for i in range(b.ENEMIES,b.ENEMIES+b.ALLIES):
+		var u=b.units[i]
+		if b.stage==2:
+			u.pos=terrain.at((i%2*2-1)*(13+i%16),11+float(i%5))
+		else:
+			u.pos=terrain.constrain(u.pos,0.45)
+func hold(b,i:int,u)->bool:
+	if i>=_ranks.size():
+		return false
+	if _station[i]>_opened or (u.pos.distance_squared_to(b.player)>21*21 and u.pos.distance_squared_to(_ranks[i])<4):
+		u.moving=false
+		return true
+	return false
+func _say(text:String,reply:="")->void:
+	dialogue=text
+	_reply=reply
+	_timer=4.5
+func _boss(b,title:String,p:Vector3,health:float)->void:
+	boss_active=true
+	boss_name=title
+	b.enemy_hp=health
+	_boss_health=health
+	b.phase=0
+	var u=b.boss
+	u.pos=p
+	u.hp=health
+	u.face=(b.player-p).slide(Vector3.UP).normalized()
+	u.wind=0
+	u.wait=0.9
+	u.stun=0
+	u.dash=0
+	u.fall=0
+	u.recoil=Vector3.ZERO
+	u.target=-1
+	_wind=0
+	_charge=0
+	_stagger=0
+	_line=Vector3.ZERO
+func _rival(b)->void:
+	var i:int=b.point
+	var gate:Vector2=terrain.PASSES[CROSSING[i]]
+	objective="%s · 斩%s  %d/6"%[STATIONS[i],COLUMN[i],i]
+	_boss(b,COLUMN[i],terrain.at(gate.x+(-2 if i==2 else 0),gate.y+4),[380,390,470,500,550,730][i])
+	_say(SALUTES[i],"关羽：封金挂印，只为今日兄弟重逢！" if i==0 else "")
+func _ride(b)->void:
+	var i:int=b.point/2
+	var raid:Array=RAIDS[i]
+	var p:Vector2=raid[0]
+	_work=0
+	progress=0
+	if b.point%2==1:
+		_say(RALLY[i])
+		objective=ORDINAL[i]+"出 · 回到"+["西","中","东"][signi(raid[1])+1]+"桥南岸"
+		return
+	_say(raid[3])
+	objective=ORDINAL[i]+"进 · "+raid[2]
+	if i==3 or i==6:
+		_boss(b,"夏侯恩" if i==3 else "张郃",terrain.at(p.x,p.y),660 if i==3 else 950)
+func _target(b)->Vector3:
+	if boss_active:
+		return b.boss.pos
+	match b.stage:
+		0:
+			match b.point:
+				0:return terrain.at(-19,-18)
+				1,2:return terrain.at(0,ram_z+2.5)
+				_:return terrain.at(0,-69)
+		1:
+			return terrain.at(19,-19) if b.point==0 else terrain.at(0,-42)
+		2:
+			return terrain.at(-7,-76)
+	var raid:Array=RAIDS[mini(6,b.point/2)]
+	var p:Vector2=raid[0]
+	return terrain.at(raid[1],3.0) if b.point%2 else terrain.at(p.x,p.y)
+func goal(b)->Vector3:
+	if b.stage==1 and b.point==1 and b.player.z>-31 and b.player.x>2:
+		return terrain.at(-1,-28)
+	if b.stage==2 and _opened>0:
+		var gate:Vector2=terrain.PASSES[_opened-1]
+		if b.player.z>gate.y-0.8:
+			return terrain.at(gate.x,gate.y-3.5)
+	if b.stage==3:
+		var bridge:int=RAIDS[mini(6,b.point/2)][1]
+		if b.point%2==0 and b.player.z>-9.0:
+			return terrain.at(bridge,-12.5 if absf(b.player.x-bridge)<4 or b.player.z<0 else 0)
+	return _target(b)
+func damage_scale(b,by_player:bool)->float:
+	if not boss_active or (duel and not by_player):
+		return 0
+	if duel:
+		if b.boss.stun>0 or _stagger>0:
+			return 1.85
+		if _wind>0 or _charge>0:
+			return 0.18
+		if b.boss.wind>0:
+			return 0.36
+	if b.stage==2 and b.point==0 and b.action=="light" and b.boss.face.dot(b.player-b.boss.pos)>0:
+		return 0.48
+	if b.stage==3 and b.point>=8:
+		return 1.3
+	return 1.0
+func strike(b,power:float,radius:float)->bool:
+	if won or boss_active:
+		return false
+	var target:=_target(b)
+	var distance:float=b.player.distance_to(target)
+	var heavy:bool=b.action=="heavy" or b.action=="musou"
+	if b.stage==0 and b.point==2 and distance<=5 and heavy and ram_kick<=0:
+		ram_kick=0.54
+		ram_hits+=1
+		b.gate=b.GATE_HP*(3-ram_hits)/3.0
+		progress=ram_hits/3.0
+		b.effect.emit("slam",terrain.at(0,-61),Vector3.FORWARD,6.0)
+		b.sound.emit("heavy")
+		if ram_hits>=3:
+			_open(b)
+			b.point=3
+			b.breached.emit()
+			objective="冲入关城 · 迎战华雄"
+			_say("华雄：好胆量！竟敢撞开我汜水关！")
+			progress=0
+		return true
+	if distance>minf(radius+0.5,6.5):
+		return false
+	if b.stage==1 and b.point==0:
+		_work+=power
+		progress=minf(1.0,_work/520.0)
+		if progress>=1:
+			b.point=1
+			progress=0
+			objective="雪谷赴约 · 入阵单挑吕布"
+			_say("吕布：鼓虽破，你敢独自下谷来么？")
+	elif b.stage==3 and b.point in [2,10] and heavy:
+		_work+=1
+		progress=_work/2.0
+		if _work>=2:
+			_return_to_bridge(b)
+	else:
+		return false
+	b.effect.emit("spark",target+Vector3.UP,Vector3.BACK,4.0)
+	return true
+func _open(b)->void:
+	_opened+=1
+	terrain.opened=_opened
+	b.sound.emit("kill")
+func _capture(b,dt:float,seconds:float)->bool:
+	if b.player.distance_to(_target(b))>4.8:
+		return false
+	var pressure:=0
+	for u in b.units:
+		if u.hp>0 and u.kind!=4 and u.pos.distance_squared_to(b.player)<25:
+			pressure+=1
+			if pressure>=6:
+				break
+	_work+=dt*(0.42 if pressure>=6 else 1.0)
+	progress=minf(1,_work/seconds)
+	return progress>=1.0
+func _recover(b,amount:float)->void:
+	b.hp=minf(b.max_hp,b.hp+amount)
+	b.rage=minf(100,b.rage+22)
+	b.sound.emit("parry")
+func _siege(b,dt:float)->void:
+	match b.point:
+		0:
+			if _capture(b,dt,2.15):
+				b.point=1
+				_work=0
+				progress=0
+				objective="随冲车前行 · 清开车前守军"
+				_say("军士：烽台已夺！靠近冲车，沿官道直抵城门！")
+				_recover(b,45)
+		1:
+			if b.player.distance_to(_target(b))>6.0:
+				return
+			var defenders:=0
+			for u in b.units:
+				if u.hp>0 and u.kind!=4 and absf(u.pos.x)<2.5 and u.pos.z<ram_z and u.pos.z>ram_z-6:
+					defenders+=1
+					if defenders>=3:
+						break
+			ram_z=maxf(-57.5,ram_z-dt*(0.95 if defenders>=3 else 5.3))
+			progress=(-12.0-ram_z)/45.5
+			if ram_z<=-57.5:
+				b.point=2
+				progress=0
+				objective="冲车旁重击三次 · 撞开城门"
+				_say("军士：举槌！听将军号令，合力撞门！")
+		3:
+			if b.player.z<-63:
+				b.point=4
+				_boss(b,"华雄",terrain.at(0,-74),1120)
+				_recover(b,70)
+				objective="温酒尚热 · 斩华雄"
+				_say("关羽：且把酒斟下，某去便来。")
+func _challenge(b)->void:
+	duel=true
+	_arena=terrain.at(0,-42)
+	_boss(b,"吕布",terrain.at(0,-46),2180)
+	b.point=2
+	b.arrows.clear()
+	b.lock=b.units.find(b.boss)
+	b.invincible=maxf(b.invincible,0.8)
+	for i in b.units.size():
+		var u=b.units[i]
+		if u==b.boss or u.hp<=0:
+			continue
+		u.wind=0
+		u.dash=0
+		u.moving=false
+		var d:Vector3=(u.pos-_arena).slide(Vector3.UP)
+		if d.length_squared()<12*12:
+			var edge:Vector3=Vector3.RIGHT.rotated(Vector3.UP,i*2.4)*(12.2+(i%7)*0.52)
+			u.pos=terrain.constrain(_arena+edge,0.45)
+		u.face=(_arena-u.pos).slide(Vector3.UP).normalized()
+	_recover(b,90)
+	objective="单挑吕布 · 避开突进再反击"
+	_say("吕布：诸军退下！今日只问你我高低！","军士：他冲锋时难以撼动，收势再打！")
+	_charge=0
+	_work=2.6
+func _ring(p:Vector3,r:float)->Vector3:
+	return terrain.constrain(_arena+(p-_arena).slide(Vector3.UP).limit_length(r),0.65)
+func _duel_tick(b,dt:float)->void:
+	b.player=_ring(b.player,10.6)
+	var u=b.boss
+	u.pos=_ring(u.pos,10.6)
+	_work-=dt
+	_stagger=maxf(0,_stagger-dt)
+	if _wind>0:
+		_wind=maxf(0,_wind-dt)
+		u.face=_line
+		u.moving=false
+		if _wind<=0:
+			_charge=0.47
+			b.sound.emit("heavy")
+	elif _charge>0:
+		_charge=maxf(0,_charge-dt)
+		u.pos=_ring(u.pos+_line*dt*28,10.6)
+		u.moving=true
+		u.face=_line
+		if u.pos.distance_squared_to(b.player)<3.1*3.1:
+			b._incoming(u,38+b.phase*6)
+			_charge=0
+		if _charge<=0:
+			_stagger=1.45
+			u.stun=maxf(u.stun,_stagger)
+			u.recoil=Vector3.ZERO
+			b.effect.emit("slam",u.pos,_line,3.0)
+			_work=4.2-b.phase*0.65
+	elif _work<=0 and u.wind<=0 and u.stun<=0:
+		_wind=1.05-b.phase*0.12
+		_line=(b.player-u.pos).slide(Vector3.UP).normalized()
+		u.stun=_wind+0.5
+		u.recoil=Vector3.ZERO
+		u.wait=1.0
+		b.sound.emit("heavy")
+func _return_to_bridge(b)->void:
+	b.point+=1
+	boss_active=false
+	_ride(b)
+func _sortie(b,dt:float)->void:
+	if b.point%2==1:
+		if b.player.distance_to(_target(b))<=4.0:
+			b.point+=1
+			_recover(b,60)
+			if b.point==RAIDS.size()*2:
+				won=true
+				_say("刘备：子龙一身是胆！")
+			else:
+				_ride(b)
+		return
+	if b.point in [0,4,8] and _capture(b,dt,1.35 if b.point!=4 else 2.5):
+		_return_to_bridge(b)
+func _victory(b)->void:
+	boss_active=false
+	duel=false
+	progress=1
+	match b.stage:
+		0,1:
+			won=true
+			_say("曹操：酒犹温，华雄已伏诛！" if b.stage==0 else "吕布：今日且收兵，来日再战！")
+		2:
+			if b.point!=1:
+				_open(b)
+			b.point+=1
+			progress=0
+			_recover(b,45)
+			if b.point<COLUMN.size():
+				_rival(b)
+			else:
+				objective="六将已斩 · 奔赴黄河渡口"
+				_say("船家：关将军！船在这里，快上船！")
+		3:
+			_return_to_bridge(b)
+func tick(b,dt:float)->void:
+	if won or b.hp<=0:
+		return
+	_timer-=dt
+	if _timer<=0 and dialogue!="":
+		_say(_reply)
+	ram_kick=maxf(0,ram_kick-dt)
+	if boss_active:
+		if b.boss.hp<=0:
+			_victory(b)
+			return
+		progress=1.0-b.boss.hp/b.enemy_hp
+		var phase:=int(progress>=0.33)+int(progress>=0.68)
+		if b.phase!=phase:
+			b.phase=phase
+			if duel:
+				_say("吕布：再接我一招！" if phase==1 else "吕布：好！这才配称天下英雄！")
+		if duel:
+			_duel_tick(b,dt)
+		return
+	match b.stage:
+		0:_siege(b,dt)
+		1:
+			if b.point==1 and b.player.distance_to(_target(b))<6.5:
+				_challenge(b)
+		2:
+			if b.player.distance_to(_target(b))<3.5:
+				won=true
+				progress=1
+				_say("关羽：大哥，云长来了！")
+		3:_sortie(b,dt)
+func snapshot()->Dictionary:
+	var data:={"boss_health":_boss_health}
+	for field in FIELDS:
+		data[field]=get(field)
+	return data
+func restore(b,data:Dictionary)->void:
+	for field in FIELDS:
+		set(field,data[field])
+	_boss_health=data.boss_health
+	if boss_active:
+		b.enemy_hp=_boss_health
+	terrain.opened=_opened
