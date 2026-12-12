@@ -7,7 +7,8 @@ const MUTED = Color("c8bca7")
 const RED = Color("c03629")
 const JADE = Color("6cfbd7")
 const PLATE = Color(0.045,0.062,0.082,0.86)
-const ROMAN = ["I","II","III"]
+const ROMAN = ["I","II","III","IV"]
+const BUILD_BOX = Rect2(561,554,630,86)
 const HEADINGS = {"stage":"选择战役", "hero":"选择武将", "pause":"暂 停", "settings":"设 置",
 	"bindings":"键位设置","win":"战役大捷","lose":"武将阵亡"}
 const SUB = {"stage":"CAMPAIGNS", "hero":"GENERALS", "pause":"PAUSED", "settings":"OPTIONS",
@@ -58,11 +59,11 @@ func bar(x: float,y: float,w: float,h: float,f: float,c: Color):
 		panel(x+4,y+2,(w-6)*f,2,Color(WHITE,0.5),1)
 
 func box(i: int) -> Rect2:
-	var y: float = {"home":329,"stage":224,"hero":246,"settings":241,"bindings":118,
+	var y: float = {"home":329,"stage":211,"hero":207,"settings":241,"bindings":118,
 		"win":382,"lose":402,"pause":250}.get(game.screen,250)
 	var spacing := 60.0
 	if game.screen in ["stage","hero"]:
-		spacing = 85
+		spacing = 79 if game.screen == "stage" else 74
 	elif game.screen == "bindings":
 		spacing = 40
 	return Rect2(82,y+i*spacing,433 if game.screen != "home" else 342,spacing-5)
@@ -104,7 +105,7 @@ func _menu():
 			"hero":
 				text(ROMAN[g.mission]+"    /    "+g.MISSIONS[g.mission],88,193,25,WHITE,true)
 			"stage":
-				text("已平定   %d  /  3"% (3-g.data.records.count("")),88,189,19)
+				text("已平定   %d  /  4"% (4-g.data.records.count("")),88,181,19)
 			"settings":
 				text("左右键调整   ·   自动保存",88,197,18,MUTED)
 			"pause":
@@ -124,14 +125,14 @@ func _menu():
 			panel(x-15,y,7,h,RED,3)
 		else:
 			panel(x,y,box_rect.size.x,h,Color(INK,0.34))
-		var detail := mode in ["hero","stage"] and i < 3
+		var detail := mode in ["hero","stage"] and i < 4
 		var label: String = options[i]
-		if mode == "stage" and i < 3:
+		if mode == "stage" and i < 4:
 			label = ROMAN[i]+"   "+label
 		var baseline := y+32 if detail else y+h/2.0+8
 		text(label,x+26,baseline,19 if mode == "bindings" else 24,c,true)
 		if detail:
-			var sub: String = g.OBJECTIVES[i] if mode == "stage" else g.WEAPONS[i]+"   ·   "+["迅捷","横扫","强攻"][i]
+			var sub: String = g.OBJECTIVES[i] if mode == "stage" else g.WEAPONS[i]+"   ·   "+g.Battle.Move.STYLE[i]
 			var value: String = g.data.records[i] if mode == "stage" else "Lv. %d"%g.level(i)
 			text(sub,x+27,y+61,16,c)
 			text(value,x+324,y+47,23,c,true)
@@ -145,29 +146,41 @@ func _menu():
 			text("按下新键…" if focus and g.waiting else key_name,x+270,baseline,18,c,true)
 		elif focus:
 			text("›",x+box_rect.size.x-43,baseline+1,29,INK,true)
-	if mode == "hero":
-		text("← →   锻造    /    "+g.FORGES[g.data.forge[g.general]],88,606,18,GOLD)
-		text("二级   回春     /     三级   无双扩域",88,634,16,MUTED)
+	if mode == "stage":
+		panel(559,506,640,123,PLATE)
+		panel(559,506,9,123,GOLD,4)
+		text(g.YEARS[g.mission]+"   /   "+g.MISSIONS[g.mission],597,550,25,GOLD,true)
+		text(g.BRIEFS[g.mission],597,594,20,WHITE)
+	elif mode == "hero":
+		text("← →   锻造    /    "+g.FORGES[g.data.forge[g.general]],88,604,18,GOLD)
+		text("二级   回春     /     三级   无双扩域",88,632,16,MUTED)
+		panel(561,554,630,86,PLATE)
+		panel(560,554,202,86,GOLD)
+		text("[ B ]   战前构筑",587,605,23,INK,true)
+		text(g.Build.summary(g.data,g.general),783,605,18,WHITE,true)
 	if mode == "bindings":
 		text("鼠标左 / 右键轻重攻   ·   中键锁定   ·   滚轮调距",87,663,15,MUTED)
 	else:
 		text("↑ ↓  选择      Enter  确认"+("      Esc  返回" if not title else ""),88,668,17,MUTED)
 	if title:
 		text("第一卷    ·    山 河 如 焰",1024,668,17,WHITE,true,4)
+		if g.migrated:
+			text("旧版武将成长已继承，原战场从关首重新出征。",87,616,17,GOLD,true)
 
 func _summary():
 	var b = game.b
 	text(game.MISSIONS[b.stage]+"    /    "+game.NAMES[b.hero],88,181,23,WHITE,true)
-	text("斩杀   %d       连击   %d       用时   %d 秒"%[b.kills,b.record,b.elapsed],88,224,18)
+	text("斩杀   %d       连击   %d       用时   %d 秒"%[b.kills,b.record,b.play_time],88,224,18)
 	var status := "后营失守" if b.camp_lost else ("溃退" if b.routed else "接战中")
 	text("友军   %d / 96    ·    %s"%[b.friends,status],88,259,18,MUTED)
+	text("弹反 %d    精闪 %d"%[b.parries,b.perfects],316,259,17,GOLD)
 	if b.result == "win":
 		text("战功  +%d    /    Lv. %d"%[game.reward,game.level(b.hero)],88,302,22,GOLD,true)
 		var bonus := "回春已解锁" if b.level == 1 else ("扩域已解锁" if b.level == 2 else "武器精进")
 		text(game.WEAPONS[b.hero]+"    ·    "+bonus,88,336,17,JADE)
 		text(b.grade(),420,326,78,GOLD,true,2)
 		if not game.data.records.has(""):
-			mid("三 战 全 捷    /    山 河 一 统",918,625,26,GOLD,5)
+			mid("四 战 全 捷    /    山 河 一 统",918,625,26,GOLD,5)
 	else:
 		text("武将阵亡，整军再战。",88,318,22,GOLD)
 
@@ -214,38 +227,52 @@ func _hud():
 	var mode: int = b.stage
 	if b.impact > 0:
 		draw_rect(Rect2(0,0,1280,720),Color(RED,b.impact*0.16))
-	if b.blast > 0.1 or b.finish > 0:
-		var h := minf(34,maxf(b.blast,b.finish)*100)
+	if b.pulse > 0:
+		draw_rect(Rect2(0,0,1280,720),Color(WHITE,b.pulse*0.09))
+	if b.closeup > 0:
+		var h := minf(33,b.closeup*100)
 		draw_rect(Rect2(0,0,1280,h),INK)
 		draw_rect(Rect2(0,720-h,1280,h),INK)
-		if b.blast > 0.31:
-			panel(35,181,196,62,PLATE)
-			panel(35,181,7,62,GOLD,3)
-			mid(["双 龙 破","青 龙 啸","裂 地 吼"][b.hero],133,224,32,GOLD)
-	panel(33,44,305,68,PLATE)
+	if b.move_time > 0 or b.counter_time > 0:
+		var label: String = b.last_move
+		var sub := "战 技"
+		if b.counter_time > 0:
+			label = "完美弹反" if b.precision == "parry" else "精准闪避"
+			sub = "[%s] 追击"%OS.get_keycode_string(g.keys.heavy)
+		elif b.blast>0:
+			sub = "无  双"
+		elif b.combo > 0:
+			sub = "轻 × %d"%b.combo + ("   强" if b.action == "heavy" else "")
+		panel(35,171,218,75,PLATE)
+		panel(35,171,7,75,GOLD,3)
+		text(sub,60,196,16,JADE,true)
+		text(label,58,232,26,GOLD,true)
+	panel(33,44,394,68,PLATE)
 	panel(35,44,7,68,RED,3)
 	text(g.MISSIONS[mode],60,71,21,GOLD,true)
-	var target: String = g.OBJECTIVES[mode]
-	if mode == 0:
-		target = ["摧毁西楼","摧毁东楼","攻破城门"][b.point]
-	elif mode == 2:
-		target = "占领%s   ·   %d%%"%["前哨" if b.point == 0 else "中军",b.capture*100/b.CAPTURE]
-		if b.contested:
-			target += "   争夺中"
-	text(target,60,98,17)
+	var target: String = b.campaign.objective
+	text(target,60,98,mini(17,int(352.0/maxi(1,target.length()))))
 	var friend_state := "失守" if b.camp_lost else ("溃退" if b.routed else "交战")
 	text("友军  %d / 96    ·    %s"%[b.friends,friend_state],49,139,17,WHITE,true,4)
-	if mode == 0:
-		bar(51,108,270,9,b.gate/b.GATE_HP if b.point == 2 else b.towers[b.point]/b.TOWER_HP,GOLD)
-	if mode == 1 or (b.boss.hp > 0 and b.player.distance_to(b.boss.pos) < 19):
-		mid("敌 将    /    玄 甲 督 军",640,59,18,WHITE,5)
+	bar(51,108,354,9,clampf(b.campaign.progress,0,1),GOLD)
+	if b.campaign.boss_active and b.boss.hp > 0:
+		mid(("单 挑" if b.campaign.duel else "敌 将")+"   /   "+b.campaign.boss_name,640,59,19,WHITE,5)
 		bar(460,69,360,13,b.boss.hp/b.enemy_hp,Color("ed4739"))
 	var goal: Vector3 = b.goal()
-	if goal.distance_to(b.player) > 6:
-		_target(goal + Vector3.UP*(3.6 if mode == 1 else 6.8),"%d m"%ceili(goal.distance_to(b.player)),false)
+	if goal.distance_to(b.player)>5.8:
+		_target(goal + Vector3.UP*3.6,"%d m"%ceili(goal.distance_to(b.player)),false)
 	if b.lock >= 0:
 		_target(b.units[b.lock].pos+Vector3.UP*1.65,"",true)
 	_radar()
+	_threats()
+	if b.banner_time > 0:
+		_triumph(b.milestone,b.banner_time)
+	var dialogue: String = b.campaign.dialogue
+	if dialogue != "":
+		var width := clampf(dialogue.length()*19.0+75,360,760)
+		panel(640-width/2,601,width,51,PLATE)
+		panel(640-width/2,601,6,51,GOLD,2)
+		mid(dialogue,640,634,mini(19,int((width-38)/dialogue.length())),WHITE)
 	if b.notice_time > 0:
 		mid(b.notice,640,558,22,GOLD,5)
 	if b.hits > 1 and b._hits_time > 0:
@@ -260,15 +287,50 @@ func _hud():
 	text("无双",55,648,14,GOLD,true)
 	if b.rage >= 100:
 		text("[%s]  无双就绪"%OS.get_keycode_string(g.keys.musou),106,655,16,GOLD,true,3)
-	text("%04d"%b.kills,1024,639,58,GOLD,true,6)
-	text("斩",1195,638,32,WHITE,true,5)
+	text("%04d"%b.kills,1048,639,56,GOLD,true,6)
+	text("斩",1205,638,29,WHITE,true,5)
 	var hints := ""
 	for i in range(4,g.LABELS.size()):
 		hints += OS.get_keycode_string(g.keys[g.DEFAULTS.keys()[i]])+" "+g.LABELS[i]+"    "
 	mid(hints+"Esc 暂停",640,697,15,WHITE,4)
 
+func _threats():
+	var b = game.b
+	var cam = game.camera
+	var count := 0
+	for unit in b.threats:
+		if unit.wind<=0 or unit.hp<=0 or (count>=5 and unit!=b.boss):
+			continue
+		var point: Vector3 = unit.pos+Vector3.UP*(3.75 if unit==b.boss else 2.35)
+		if not cam.is_position_in_frustum(point):
+			continue
+		var c: Vector2 = cam.unproject_position(point)
+		var f: float = 1-unit.wind/unit.telegraph
+		var tint := Color("ff5c3c") if unit.wind<=b.PARRY_WINDOW else GOLD
+		draw_circle(c,13,PLATE)
+		draw_arc(c,12,-PI*0.5,-PI*0.5+TAU*f,24,tint,3,true)
+		mid("!",c.x,c.y+6,16,tint)
+		if unit==b.boss:
+			mid(unit.title(),c.x,c.y-23,19,tint,5)
+		count += 1
+
+func _triumph(value: int, remaining: float):
+	var grand := value%1000==0
+	var envelope := minf(1.0,remaining*4)
+	var fly := pow(maxf(0,remaining-(1.94 if grand else 1.2))*3.0,2)
+	draw_set_transform(Vector2(1072+235*fly,350),-0.105,Vector2.ONE*envelope)
+	var color := GOLD if grand else WHITE
+	for i in 13:
+		var ray := Vector2.RIGHT.rotated(i*TAU/13)
+		draw_line(ray*97,ray*(101+5*(i%3)),GOLD,2)
+	panel(-140,-50,290,90,Color(RED,0.91) if grand else PLATE,22)
+	panel(-140,43,270,3,GOLD,1)
+	mid("千 人 斩" if grand else "%d 斩"%value,0,17,48,color,4)
+	mid("万 夫 莫 当" if grand else "势 如 破 竹",0,76,20,GOLD,4)
+	draw_set_transform(Vector2.ZERO)
+
 func _draw():
-	if not game or not game.b:
+	if not game or not game.b or game.screen == "build":
 		return
 	modulate.a = 1.0
 	if game.screen == "battle":

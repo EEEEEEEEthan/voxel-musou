@@ -6,10 +6,19 @@ const Director = preload("res://director.gd")
 const Landscape = preload("res://world.gd")
 const Soundtrack = preload("res://score.gd")
 const Overlay = preload("res://overlay.gd")
-const NAMES = ["刘备", "关羽", "张飞"]
-const WEAPONS = ["雌雄双剑", "青龙偃月刀", "丈八蛇矛"]
-const MISSIONS = ["暮火破关", "白雪斩将", "长风夺营"]
-const OBJECTIVES = ["摧毁双楼，再破城门", "击败敌军主将", "依次占领两处军阵"]
+const Build = preload("res://builds/build.gd")
+const BuildPanel = preload("res://builds/build_panel.gd")
+const NAMES = ["刘备", "关羽", "张飞", "赵云"]
+const WEAPONS = ["雌雄双剑", "青龙偃月刀", "丈八蛇矛", "龙胆亮银枪"]
+const MISSIONS = ["汜水关", "虎牢关", "千里走单骑", "长坂坡"]
+const OBJECTIVES = ["夺烽台，冲车破关，斩华雄", "破鼓入阵，单挑吕布", "过五关斩六将，抵渡口", "七进七出，再渡长坂桥"]
+const YEARS = ["初平元年","初平元年","建安五年","建安十三年"]
+const BRIEFS = [
+	"雄关当道，先夺山头烽火，引冲车直抵城下。",
+	"联军受阻，摧毁侧翼战鼓，直面飞将。",
+	"挂印封金，越五关，向黄河古渡疾行。",
+	"乱军之中七次折返，夺旗破阵，归师桥头。"
+]
 const FORGES = ["锋刃  攻击 +9%", "磐石  气血 +115", "战意  蓄能加速"]
 const LABELS = ["前进", "后退", "左移", "右移", "轻攻", "重击", "闪避", "格挡", "无双", "锁定", "清锁"]
 const DEFAULTS = {"up": KEY_W, "down": KEY_S, "left": KEY_A, "right": KEY_D, "light": KEY_J,
@@ -29,6 +38,7 @@ var field := Landscape.new()
 var camera := Director.new()
 var army: Legion
 var ui := Overlay.new()
+var panel := BuildPanel.new()
 var music := Soundtrack.new()
 var screen := "home"
 var selected := 0
@@ -39,8 +49,9 @@ var waiting := false
 var clock := 0.0
 var finale := 0.0
 var reward := 0
-var data := {"xp": [0,0,0], "records": ["","",""], "high": true, "volume": 7, "keys": DEFAULTS.duplicate(),
-	"last": -1, "general": 1, "forge": [0,0,0], "battle": {}}
+var data := {"xp": [0,0,0,0], "records": ["","","",""], "high": true, "volume": 7, "keys": DEFAULTS.duplicate(),
+	"last": -1, "general": 1, "forge": [0,0,0,0], "battle": {}}
+var migrated := false
 var keys: Dictionary
 var held := {}
 var tapped := {}
@@ -64,12 +75,15 @@ func _ready():
 		replay.full = "test" in args
 	else:
 		load_profile()
+	Build.normalize(data)
 	keys = data.keys
 	volume()
 	add_child(field)
 	add_child(camera)
 	add_child(music)
 	add_child(ui)
+	add_child(panel)
+	panel.closed.connect(_build_closed)
 	ui.game = self
 	camera.current = true
 	preview()
@@ -80,8 +94,19 @@ func load_profile():
 	var file := FileAccess.open(save_path,FileAccess.READ)
 	if file:
 		var profile = file.get_var(false)
-		if profile is Dictionary and profile.has_all(data.keys()):
+		if profile is Dictionary and profile.has_all(["xp","records","high","volume","keys","last","general","forge","battle"]):
 			data = profile
+			while data.xp.size() < NAMES.size():
+				data.xp.append(0)
+				data.forge.append(0)
+			# 旧关卡空间与目标已替换，保留个人成长、装备、设置、原战绩备份。
+			if data.records.size() != MISSIONS.size() or (not data.battle.is_empty() and not data.battle.has("campaign")):
+				data.legacy_records = data.records
+				data.records = ["","","",""]
+				data.battle = {}
+				migrated = true
+			Build.normalize(data)
+			keys = data.keys
 
 func save_profile():
 	var file := FileAccess.open(save_path+".tmp",FileAccess.WRITE)
@@ -111,6 +136,7 @@ func level(i: int) -> int:
 
 func _build(stage: int, who: int):
 	b = Battle.new(stage,who,level(who),data.forge[who])
+	Build.apply(b,data)
 	if not headless:
 		if _world != stage:
 			field.build(stage,data.high)
@@ -132,6 +158,15 @@ func _build(stage: int, who: int):
 func preview():
 	_build(mission,general)
 	camera.portrait(b,clock,screen == "hero")
+
+func open_build():
+	enter("build")
+	panel.open(data,general)
+
+func _build_closed(applied: bool):
+	if applied:
+		save_profile()
+	enter("hero",general)
 
 func enter(mode: String, cursor := 0):
 	screen = mode
@@ -160,6 +195,7 @@ func start(resume := false):
 	_build(mission,general)
 	if resume and not data.battle.is_empty():
 		b.restore(data.battle)
+	migrated = false
 	camera.begin(b,resume)
 	finale = 0
 	enter("battle")
@@ -173,7 +209,10 @@ func choose(i: int):
 		return
 	selected = i
 	music.fx("ui")
-	if screen == "hero" and i < 3:
+	if screen == "stage" and i < MISSIONS.size():
+		mission = i
+		preview()
+	if screen == "hero" and i < NAMES.size():
 		general = i
 		preview()
 
@@ -191,13 +230,13 @@ func accept(direction := 1):
 					enter("settings")
 				3: quit_game()
 		"stage":
-			if selected == 3:
+			if selected == MISSIONS.size():
 				enter("home")
 			else:
 				mission = selected
 				enter("hero",general)
 		"hero":
-			if selected == 3:
+			if selected == NAMES.size():
 				enter("stage",mission)
 			else:
 				general = selected
@@ -215,7 +254,7 @@ func accept(direction := 1):
 		"win":
 			match selected:
 				0:
-					mission = (mission + 1) % 3
+					mission = (mission + 1) % MISSIONS.size()
 					enter("hero",general)
 				1: start()
 				2: enter("stage",mission)
@@ -285,7 +324,9 @@ func key(code: int, pressed: bool):
 			choose(posmod(selected + change,choices().size()))
 		elif code in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
 			accept()
-		elif screen == "hero" and selected < 3 and code in [KEY_LEFT,KEY_RIGHT]:
+		elif screen == "hero" and code == KEY_B:
+			open_build()
+		elif screen == "hero" and selected < NAMES.size() and code in [KEY_LEFT,KEY_RIGHT]:
 			data.forge[selected] = posmod(data.forge[selected]+(1 if code == KEY_RIGHT else -1),3)
 			music.fx("ui")
 		elif screen == "settings" and selected < 2 and code in [KEY_LEFT,KEY_RIGHT]:
@@ -299,7 +340,7 @@ func button(cmd: String, pressed: bool):
 		held.erase(cmd)
 
 func _input(e: InputEvent):
-	if replay:
+	if replay or screen == "build":
 		return
 	if e is InputEventKey and not e.echo:
 		key(e.keycode,e.pressed)
@@ -314,6 +355,10 @@ func _input(e: InputEvent):
 				MOUSE_BUTTON_WHEEL_DOWN: camera.zoom = minf(1.48,camera.zoom+0.08)
 				MOUSE_BUTTON_WHEEL_UP: camera.zoom = maxf(0.67,camera.zoom-0.08)
 	elif e is InputEventMouseMotion or e is InputEventMouseButton:
+		if screen == "hero" and ui.BUILD_BOX.has_point(e.position):
+			if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+				open_build()
+			return
 		var i := ui.hit(e.position)
 		if i >= 0 and not waiting:
 			choose(i)
@@ -353,7 +398,7 @@ func settle():
 		var best: String = data.records[mission]
 		if best == "" or "SABC".find(b.grade()) < "SABC".find(best):
 			data.records[mission] = b.grade()
-		data.last = (mission + 1) % 3
+		data.last = (mission + 1) % MISSIONS.size()
 	save_profile()
 
 func _process(delta: float):
@@ -373,6 +418,7 @@ func _process(delta: float):
 		for i in count:
 			b.advance(dt/count,move,held,tapped)
 			tapped.clear()
+		music.duel(b.campaign.duel)
 		camera.follow(b,dt)
 		_save_timer -= dt
 		if b.result != "":
@@ -384,9 +430,11 @@ func _process(delta: float):
 		camera.epilogue(b,dt,finale)
 		if screen == "end" and finale > 2.28:
 			enter(b.result)
+	elif screen == "stage":
+		camera.campaign_view(b,clock)
 	else:
-		camera.portrait(b,clock,screen == "hero")
+		camera.portrait(b,clock,screen in ["hero","build"])
 	if not headless:
-		field.tick(clock,dt)
+		field.tick(clock,dt,b)
 		army.draw_army(clock,dt,camera,screen not in ["battle","end","win","lose"],finale)
 		ui.queue_redraw()

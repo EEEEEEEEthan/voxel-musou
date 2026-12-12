@@ -21,7 +21,10 @@ var sim: Battle
 var running := 0.0
 var visible_soldiers := 0
 var _rng := RandomNumberGenerator.new()
-var landmarks: Array[MeshInstance3D] = []
+var _hit_material := StandardMaterial3D.new()
+var _hero_flash := false
+var _boss_flash := false
+var _feet := 0.0
 
 func _batch(mesh: Mesh, capacity: int, colors := false) -> MultiMesh:
 	var m := MultiMesh.new()
@@ -40,12 +43,18 @@ func build(b: Battle):
 	sim = b
 	for j in 2:
 		for i in 5:
-			models.append(_batch(Actors.troop(i, j == 1), 1500))
+			models.append(_batch(Actors.troop(i, j == 1), 2048))
+	_hit_material.albedo_color = Color("fff8dc")
+	_hit_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	for i in 5:
+		var white := Actors.troop(i,false).duplicate() as ArrayMesh
+		white.surface_set_material(0,_hit_material)
+		models.append(_batch(white,2048))
 	hero = Actors.new()
 	enemy = Actors.new()
 	add_child(hero)
 	add_child(enemy)
-	hero.build(b.hero)
+	hero.build(4 if b.hero == 3 else b.hero)
 	enemy.build(3)
 	var quad := PlaneMesh.new()
 	quad.size = Vector2(1.05, 0.85)
@@ -54,7 +63,7 @@ func build(b: Battle):
 	dark.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	dark.albedo_color = Color(0.07, 0.035, 0.05, 0.45)
 	quad.material = dark
-	shade = _batch(quad, 1600)
+	shade = _batch(quad, 2048)
 	var cube := BoxMesh.new()
 	var glowing := StandardMaterial3D.new()
 	glowing.vertex_color_use_as_albedo = true
@@ -70,42 +79,21 @@ func build(b: Battle):
 	streak_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	streak_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	sim.effect.connect(burst)
-	if b.stage != 1:
-		for i in 2:
-			var place := MeshInstance3D.new()
-			place.position = Battle.TOWERS[i] if b.stage == 0 else Battle.POSTS[i]
-			place.mesh = _outpost(b.stage == 0)
-			add_child(place)
-			landmarks.append(place)
 
-func _outpost(tower: bool) -> Mesh:
-	var m := Actors.Bake.new()
-	if tower:
-		for side in [-1,1]:
-			for z in [-1,1]:
-				m.b(0x713b31,side*1.28,2.0,z*1.28,0.33,4.0,0.33)
-				m.b(0xffbe5c,side*1.28,2.8,z*1.28,0.39,0.24,0.39)
-			m.b(0x995042,0,1.71,side*1.28,3.65,0.23,0.23,0.79)
-			m.b(0x995042,0,1.71,side*1.28,3.65,0.23,0.23,-0.79)
-		m.b(0x5e2832,0,3.47,0,3.74,0.47,3.74)
-		m.b(0xa0231a,0,4,0,3.22,0.68,3.22)
-		m.b(0xffbc51,0,4.42,0,3.49,0.18,3.49)
-		for i in 4:
-			m.b(0x303448,0,4.63+i*0.22,0,4.0-i*0.72,0.24,4.0-i*0.72)
-	m.b(0x673425,0,3.45,0,0.15,6.9,0.15)
-	m.b(0xffcc54,0,6.98,0,0.23,0.33,0.23)
-	m.b(0xc22218,1.02,6.19,0,2.05,1.1,0.1)
-	m.b(0xffc554,0.91,6.19,0,0.57,0.57,0.13,PI/4)
-	return m.mesh()
+func _flash(root: Node, on: bool):
+	for part in root.find_children("*","MeshInstance3D",true,false):
+		part.material_overlay = _hit_material if on else null
 
 func burst(mode: String, at: Vector3, dir: Vector3, radius: float):
-	var color := [SUN, JADE, Color("ff8642")][sim.hero] as Color
+	var color := [SUN, JADE, Color("ff8642"), Color("70d9ff")][sim.hero] as Color
+	if mode == "triumph":
+		color = SUN
 	if mode in ["spark", "slam"]:
 		color = RED if mode == "slam" else SUN
 	if mode != "spark":
 		var life := 0.29 if mode == "light" else (0.68 if mode == "musou" else 0.43)
 		waves.append([mode, at, dir, radius, color, 0.0, life])
-	var n := 94 if mode == "musou" else (10 if mode != "spark" else int(radius * 3))
+	var n := 94 if mode in ["musou","triumph"] else (10 if mode != "spark" else int(radius * 3))
 	for i in n:
 		if shards.size() >= 580:
 			break
@@ -116,17 +104,20 @@ func burst(mode: String, at: Vector3, dir: Vector3, radius: float):
 		shards.append([at, v, _rng.randf_range(0.25, 0.68), color if i % 3 else PALE])
 
 func _shadow(p: Vector3, i: int, size: float):
-	shade.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(size,1,size)), Vector3(p.x,0.048,p.z)))
+	shade.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(size,1,size)), Vector3(p.x,p.y+0.056,p.z)))
 
 func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time := 0.0):
 	var b := sim
-	for i in landmarks.size():
-		var tower := landmarks[i]
-		tower.visible = not menu and i >= b.point
-		if not menu and tower.visible and b.stage == 0:
-			var ray := camera.position-b.player
-			var to := tower.position-b.player
-			tower.visible = not (to.dot(ray) > 0 and to.length() < ray.length() and absf(to.cross(ray.normalized()).y) < 2.1)
+	if not menu and b.result == "":
+		dt *= b.time_scale
+		_feet += dt
+		t = _feet
+	if _hero_flash != (b.impact>0.73 and b.result==""):
+		_hero_flash = not _hero_flash
+		_flash(hero,_hero_flash)
+	if _boss_flash != (b.boss.flash>0 and b.result==""):
+		_boss_flash = not _boss_flash
+		_flash(enemy,_boss_flash)
 	running = lerpf(running, clampf(b.speed.length()/8.0,0,1), 1-exp(-15*dt))
 	hero.position = b.player
 	hero.rotation.y = atan2(-b.face.x, -b.face.z) if menu else lerp_angle(hero.rotation.y, atan2(-b.face.x,-b.face.z),1-exp(-25*dt))
@@ -134,9 +125,9 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 		hero.pose(t,0,"dead",minf(1,end_time),1)
 	elif b.result == "win":
 		var pose := minf(1,b.progress+end_time*1.25)
-		hero.pose(t,0,"idle" if pose == 1 else b.action,pose,maxi(1,b.combo))
+		hero.pose(t,0,"idle" if pose == 1 else b.action,pose,b.combo)
 	else:
-		hero.pose(t,running,b.action,b.progress,maxi(1,b.combo))
+		hero.pose(t,running,b.action,b.progress,b.combo)
 	var boss := b.boss
 	enemy.visible = (boss.hp > 0 or boss.fall > 0) and end_time < 1.24
 	enemy.position = boss.pos
@@ -147,9 +138,9 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 		enemy.pose(t,0,"dead",minf(1,1-boss.fall/0.55+end_time),1)
 	elif boss.stun > 0:
 		enemy.pose(t,0,"hit",0.5,1)
-	elif boss.wind > 0 or boss.wait > 0.45:
-		var phase := 0.4*(1-boss.wind/0.85) if boss.wind > 0 else 0.4+0.6*(0.86-boss.wait)/0.41
-		enemy.pose(t,0,"heavy",clampf(phase,0,1),1)
+	elif boss.wind > 0 or boss.recovery > 0 or boss.dash > 0:
+		var phase := 0.4*(1-boss.wind/boss.telegraph) if boss.wind > 0 else 1-0.6*boss.recovery/0.38
+		enemy.pose(t,0,"heavy" if boss.style in [1,2] else "light",clampf(phase,0,1),boss.style+1)
 	else:
 		enemy.pose(t,1 if boss.moving else 0,"idle",0,1)
 	var shadows := 1
@@ -157,7 +148,8 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 	if enemy.visible:
 		_shadow(boss.pos,1,1.9)
 		shadows += 1
-	var count := PackedInt32Array([0,0,0,0,0,0,0,0,0,0])
+	var count := PackedInt32Array()
+	count.resize(models.size())
 	var cam := camera.position
 	var forward := -camera.basis.z
 	var near_dist := 16*16 if high else 10*10
@@ -179,7 +171,10 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 			if a.dot(ray) > 0 and absf(a.cross(ray.normalized()).y) < 1.25:
 				continue
 		var id := u.kind + (0 if d2 < near_dist else 5)
+		if u.flash > 0 and end_time < 0.11 and d2 < 23*23:
+			id = u.kind+10
 		var p := u.pos
+		var foot := p
 		var basis := Basis(Vector3.UP, atan2(-u.face.x,-u.face.z))
 		var phase := t * 11 + index * 7.3
 		if u.hp <= 0:
@@ -187,10 +182,17 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 			p += u.recoil * minf(0.2,end_time*0.5)
 			basis = basis * Basis(Vector3.RIGHT, f * 4.1)
 			p.y += sin(f*PI) * 2.0 + f * 0.55
+		elif u.launch > 0:
+			p.y += sin(u.launch*PI/0.55)*1.85
+			basis = basis*Basis(Vector3.RIGHT,0.58)
 		elif u.stun > 0:
 			basis = basis * Basis(Vector3.RIGHT, 0.45)
 		elif u.wind > 0:
-			basis = basis * Basis(Vector3.RIGHT, 0.25)
+			var tension := 1-u.wind/maxf(0.01,u.telegraph)
+			basis = basis * Basis(Vector3.RIGHT,0.12+0.38*tension)
+			basis *= Basis(Vector3.FORWARD,0.24*tension if u.style else -0.18*tension)
+		elif u.recovery > 0:
+			basis *= Basis(Vector3.RIGHT,-0.48*u.recovery/0.38)
 		elif u.moving:
 			p.y += absf(sin(phase))*0.09
 			if id < 5:
@@ -200,7 +202,7 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 		models[id].set_instance_transform(count[id], Transform3D(basis, p))
 		count[id] += 1
 		if high or d2 < 20*20:
-			_shadow(p,shadows,1.45 if u.kind == 3 else 1.0)
+			_shadow(foot,shadows,1.45 if u.kind == 3 else 1.0)
 			shadows += 1
 	visible_soldiers = 0
 	for i in models.size():
@@ -256,13 +258,26 @@ func _draw_fx(dt: float, menu: bool):
 		return
 	streak.surface_begin(Mesh.PRIMITIVE_TRIANGLES,streak_mat)
 	_strip(sim.player + Vector3.UP * 0.07,0.73,0.048,Color(SUN,0.68))
-	if sim.stage == 2:
-		var post := sim.goal() + Vector3.UP * 0.1
-		_strip(post,5.8,0.24,SUN)
-		_strip(post,5.5,0.43,JADE,0,TAU * sim.capture / Battle.CAPTURE)
-	if sim.boss.wind > 0 and sim.result == "":
-		_strip(sim.boss.pos+Vector3.UP*0.1,5.6,0.16,RED)
-		_strip(sim.boss.pos+Vector3.UP*0.1,5.6*(1-sim.boss.wind/0.85),0.28,RED)
+	if sim.result == "":
+		for u in sim.threats:
+			if u.wind <= 0:
+				continue
+			var ratio := 1.0-u.wind/u.telegraph
+			var ring := u.pos + Vector3.UP*0.13
+			var tint := SUN if u.wind > Battle.PARRY_WINDOW else RED
+			if u.kind == 2:
+				_strip(u.aim+Vector3.UP*0.15,1.0,0.13,tint)
+			elif u.kind == 3 or (u==sim.boss and u.style==1):
+				for i in 7:
+					var p := u.pos + u.face*(1.8+i*1.55)
+					p.y = sim.campaign.terrain.height(p)+0.12
+					_strip(p,0.55,0.24,tint,atan2(u.face.x,-u.face.z)-1.3,2.6)
+			else:
+				var reach := u.range_of_attack()
+				var span := TAU if u.style==2 or (u.kind==1 and u.style==1) else 3.4
+				var angle := atan2(u.face.x,-u.face.z)-span*0.5
+				_strip(ring,reach,0.16,tint,angle,span)
+				_strip(ring,reach*ratio,0.29,Color(tint,0.75),angle,span)
 	if sim.action == "guard" and sim.result == "":
 		_strip(sim.player + Vector3.UP*1.0,1.75,0.23,JADE)
 	for i in range(waves.size()-1,-1,-1):

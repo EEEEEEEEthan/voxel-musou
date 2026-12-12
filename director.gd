@@ -15,6 +15,10 @@ var _end_focus := Vector3.ZERO
 var _end_start := 0.0
 var _end_yaw := 0.0
 var _end_fov := 0.0
+var _last_hand := 1.0
+var _event_side := 1.0
+var _focus_pull := Vector3.ZERO
+var _framed := false
 
 func orbit(motion: Vector2):
 	yaw -= motion.x * 0.003
@@ -28,6 +32,8 @@ func begin(b: Battle, resume: bool):
 	center = b.player
 	_last_yaw = yaw
 	_offset = Vector3.ZERO
+	_focus_pull = Vector3.ZERO
+	_framed = false
 	_arm = 1.0
 	opening = 0 if resume else 1.0
 	fov = 61.0 if resume else 68.0
@@ -40,13 +46,21 @@ func portrait(b: Battle, time: float, close_up: bool):
 	position = b.player + Vector3(0.3 + swing*0.51,1.57+0.12*swing,dist)
 	look_at(b.player + Vector3(-1.43 if close_up else -1.28,1.43,0))
 
+func campaign_view(b: Battle,time: float):
+	fov = 58
+	var boom := Vector3(14+sin(time*0.13)*5,17,13)
+	position = b.player+boom
+	position.y = maxf(position.y,b.campaign.terrain.height(position)+10)
+	look_at(b.player+Vector3(-10,1.6,-24))
+
 func follow(b: Battle, dt: float):
 	var locked := b.lock >= 0
 	var aim := Vector3.ZERO
 	if locked:
 		aim = b.units[b.lock].pos - b.player
 		if aim.length() > 1.1:
-			yaw = lerp_angle(yaw,atan2(-aim.x,-aim.z), 1-exp(-5.7*dt))
+			var error := angle_difference(yaw,atan2(-aim.x,-aim.z))
+			yaw += clampf(error*(1-exp(-5.7*dt)),-dt*3.7,dt*3.7)
 	var forward := Vector3.FORWARD.rotated(Vector3.UP,yaw)
 	var side := forward.cross(Vector3.UP)
 	opening = maxf(0.0,opening - dt / (1.4 if b.speed.length() > 0.1 else 2.4))
@@ -65,17 +79,55 @@ func follow(b: Battle, dt: float):
 	# 重心随跑动略滞后；转向输入直接作用于机臂，避免指针粘滞。
 	center = center.lerp(b.player,1-exp(-13*dt))
 	var high := 2.15 + 0.42*rush + b.blast*0.4
+	var pull := Vector3.ZERO
+	var lens := 0.0
+	# 特写仅偏移取景机臂，绝不修改输入的朝向或锁定轴线。
+	if b.closeup > 0:
+		var k := 1.0-b.closeup
+		var blend := smoothstep(0.0,0.28,k)*(1.0-smoothstep(0.43,1.0,k))
+		if not _framed or k < 0.06:
+			_event_side = -1 if side.dot(b.focus-b.player) < -0.1 else 1
+		_framed = true
+		var target := (b.focus-b.player).limit_length(3.6)
+		match b.precision:
+			"parry":
+				pull = target * (0.31*blend)
+				lateral += 1.55*blend*_event_side
+				distance -= 2.25*blend
+				high -= 1.73*blend
+				lens -= 8.5*blend
+			"evade":
+				pull = target * (0.24*blend)
+				lateral -= 2.7*blend*_event_side
+				distance -= 0.85*blend
+				high -= 1.15*blend
+				lens += 3.5*blend
+			"musou":
+				var sweep := sin(k*PI)
+				lateral += 2.6*sweep
+				high += lerpf(-2.0,3.3,k)*sweep
+				distance -= 0.8*blend
+				lens -= 7.5*blend
+			"finish":
+				pull = target * (0.37*blend)
+				high -= 1.62*blend
+				lens -= 5*blend
+	else:
+		_framed = false
+	_focus_pull = _focus_pull.lerp(pull,1-exp(-17*dt))
 	var desired := Vector3(lateral, high, distance).rotated(Vector3.RIGHT,-tilt)
 	desired = desired.lerp(Vector3(-4.5,13.0,15.5),wide)
 	_offset = _offset.lerp(desired,1-exp(-12*dt)) if not _offset.is_zero_approx() else desired
 	var pivot := center + Vector3.UP*1.52
-	var look := pivot + forward*(1.1+wide*17) + side*0.34
+	var look := pivot + forward*(1.1+wide*17) + side*0.34 + _focus_pull
 	if locked:
-		look += aim.limit_length(6)*0.36
+		look += aim.limit_length(6)*0.28
 	var camera_pos := pivot + _offset.rotated(Vector3.UP,yaw)
-	camera_pos.y = maxf(camera_pos.y,0.7)
+	camera_pos.y = maxf(camera_pos.y,b.campaign.terrain.height(camera_pos)+0.66)
 	camera_pos += side*kick*sin(kick*9)*0.11
-	fov = lerpf(fov,61.0+3.0*rush+wide*7.0+boom*5.0-kick*2.0,1-exp(-9*dt))
+	_last_hand = -1.0 if b.combo%2 else 1.0
+	camera_pos += (side*_last_hand+Vector3.UP*0.6)*sin(b.shake*11)*b.shake*0.078
+	fov = lerpf(fov,61.0+3.0*rush+wide*7.0+boom*5.0-kick*2.0+lens,1-exp(-11*dt))
 	_move_camera(b,pivot,camera_pos,look,dt)
 	rotate_object_local(Vector3.FORWARD,turn*0.11-dodge*0.032+kick*0.014)
 
@@ -86,8 +138,16 @@ func _move_camera(b: Battle, pivot: Vector3, goal: Vector3, focus: Vector3, dt: 
 		var hit = box.grow(0.24).intersects_segment(pivot,goal)
 		if hit is Vector3:
 			arm = minf(arm,pivot.distance_to(hit)/maxf(0.001,pivot.distance_to(goal)))
+	# 山脊有时在主角和镜头之间而非镜头脚下，沿臂逐段采样。
+	for i in range(1,13):
+		var ratio := arm*i/12.0
+		var p := pivot.lerp(goal,ratio)
+		if p.y < b.campaign.terrain.height(p)+0.32:
+			arm = arm*(i-1)/12.0
+			break
 	_arm = minf(arm,lerpf(_arm,arm,1-exp(-6*dt)))
 	position = pivot.lerp(goal,maxf(0.02,_arm))
+	position.y = maxf(position.y,b.campaign.terrain.height(position)+0.34)
 	if position.distance_squared_to(focus) > 0.001:
 		look_at(focus)
 

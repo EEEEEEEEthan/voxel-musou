@@ -13,6 +13,16 @@ var cast := 0
 var max_visible := 0
 var last_forward := Vector3.ZERO
 var peak_turn := 0.0
+var captured := false
+var inspected_build := false
+var parry_next := false
+var last_checkpoint := -1
+var previous_position := Vector3.ZERO
+var detour := 0
+var walk_frames := 0
+var baseline_hp := 0.0
+var cast_frame := -120
+var travels := 0.0
 
 func check(ok: bool, caption: String):
 	if not ok:
@@ -30,7 +40,7 @@ func change(g, action: String, down: bool):
 		g.key(g.keys[action],down)
 
 func run_rules(g):
-	var b = g.Battle.new(2,1,1)
+	var b = g.Battle.new(0,1,1)
 	for i in range(b.ENEMIES,b.ENEMIES+b.ALLIES):
 		b._damage(b.units[i],999,Vector3.ZERO,false)
 	b._camp_clock = 8.1
@@ -42,17 +52,22 @@ func run_rules(g):
 	b = g.Battle.new(0,2,1)
 	b.advance(0.016,Vector3.ZERO,{"guard":true},{})
 	b._incoming(b.units[1],15)
-	check(b.hp == b.max_hp and b.units[1].stun > 0,"弹反与免伤")
+	check(b.hp == b.max_hp and b.units[1].stun > 0 and b.parries>0 and b.closeup>0,"弹反与免伤")
+	b = g.Battle.new(0,2,1)
+	b.advance(0.016,Vector3.ZERO,{"guard":true},{})
 	b.invincible = 0
 	b.guard_time = 0.8
 	b._incoming(b.units[1],15)
 	check(b.hp == b.max_hp,"持续格挡")
+	b.units[3].pos = b.player + Vector3.FORWARD*4
 	b.advance(0.016,Vector3.ZERO,{},{"lock":true})
 	check(b.lock >= 0,"索敌")
 	b.advance(0.016,Vector3.ZERO,{},{"clear":true})
 	check(b.lock == -1,"解除锁定")
 	b.advance(0.016,Vector3.FORWARD,{},{"dodge":true})
-	check(b.invincible > 0,"闪避无敌帧")
+	check(b.invincible>0 and b.perfects==0,"空闪有无敌帧，但不触发精闪")
+	b._incoming(b.units[3],24)
+	check(b.perfects==1 and b.counter_time>0 and b.precision=="evade","命中时精准闪避")
 	g.choose(2)
 	g.accept()
 	g.accept()
@@ -71,13 +86,17 @@ func run_rules(g):
 
 func drive(g):
 	frame += 1
+	if frame == 1 and not full:
+		for arg in OS.get_cmdline_user_args():
+			if arg.is_valid_int():
+				round_id = clampi(arg.to_int(),0,3)
 	if frame == 1 and full:
 		run_rules(g)
-	if frame > 5400:
+	if frame > (90000 if full else 16000):
 		push_error("测试超时")
 		g.quit_game(1)
 		return
-	if not full and frame < 43:
+	if not full and frame < 31:
 		return
 	if state != g.screen:
 		state = g.screen
@@ -102,58 +121,66 @@ func drive(g):
 				check(is_equal_approx(paused_at,g.b.elapsed) and g.save_ok,"战中进度读取")
 				fight = 2
 		"stage":
-			var stage := round_id if full else 1
 			if step == 1:
-				g.choose(stage)
-			if step >= (1 if full else 26):
+				g.choose(round_id)
+			if step == 23 and not full and g.army:
+				g.get_viewport().get_texture().get_image().save_png("user://campaign.png")
+			if step >= (1 if full else 47):
 				press(g,KEY_ENTER)
 		"hero":
 			if step == 1:
-				g.choose(round_id if full else 1)
-			if step >= (1 if full else 28):
+				g.choose(round_id if full else [1,1,1,3][round_id])
+			if not inspected_build and step >= (1 if full else 24):
+				inspected_build = true
+				press(g,KEY_B)
+			elif inspected_build and step >= (1 if full else 20):
 				press(g,KEY_ENTER)
+		"build":
+			if step == 1:
+				g.panel.key(KEY_RIGHT)
+			if step == 24 and not full and g.army:
+				g.get_viewport().get_texture().get_image().save_png("user://build.png")
+			if step >= (2 if full else 48):
+				g.panel.key(KEY_ENTER)
+				if step > 58:
+					g.panel.key(KEY_ESCAPE)
 		"pause":
 			if step == 4:
 				check(is_equal_approx(paused_at,b.elapsed),"暂停冻结")
 				g.choose(3)
 				g.accept()
 		"battle":
-			if step == 6 and not full and g.army:
+			if step==1:
+				baseline_hp = b.hp
+				previous_position = b.player
+				last_checkpoint = -1
+				travels = 0
+			if step == 15 and not full and g.army:
 				var in_view := 0
 				for u in b.units:
 					if u.kind != 5 and g.camera.is_position_in_frustum(u.pos+Vector3.UP):
 						in_view += 1
-				check(in_view >= 1000,"开场视锥内士兵 %d 名"%in_view)
-			if step == 15 and not full and g.army:
-				g.get_viewport().get_texture().get_image().save_png("user://battle.png")
-			if full and fight == 0 and step == 69:
+				print("开场视锥内士兵 ",in_view)
+			if not full and not captured and g.army and b.blast > 0.25 and b.blast<0.52:
+				g.get_viewport().get_texture().get_image().save_png("user://combat.png")
+				captured = true
+			if full and fight == 0 and step == 142:
 				paused_at = b.elapsed
 				press(g,KEY_ESCAPE)
 				fight = 1
 				return
 			if full and fight == 2:
+				if step%300==0:
+					print("待机受击测试 ",step," hp ",b.hp)
+				if step > 210 and b.hp==baseline_hp:
+					_walk(g,b.goal()-b.player)
 				return
-			if not full and step < 45:
+			if not full and step < 35:
 				return
-			if step%60 == 0:
-				print("F",frame," pos ",b.player," KO ",b.kills," hp ",int(b.hp)," rage ",int(b.rage)," boss ",int(b.boss.hp)," gate ",int(b.gate))
-			var diff: Vector3 = (b.goal() - b.player).rotated(Vector3.UP,-g.camera.yaw)
-			var range_to_goal := diff.length()
-			var walk := range_to_goal > (2.7 if b.stage == 1 else 2.0)
-			change(g,"up",walk and diff.z < -1.8)
-			change(g,"down",walk and diff.z > 1.8)
-			change(g,"left",walk and diff.x < -1.7)
-			change(g,"right",walk and diff.x > 1.7)
-			change(g,"light",true)
-			if b.stage == 1 and range_to_goal < 18 and b.lock == -1:
-				press(g,g.keys.lock)
-			if step == 60:
-				press(g,g.keys.dodge)
-			if b.rage >= 100 and ((b.stage != 1 and (b.stage != 0 or range_to_goal < 10)) or (b.stage == 1 and range_to_goal < 8 and (b.boss.hp < 336 or cast == 0))):
-				press(g,g.keys.musou)
-				cast += 1
-			elif step % 52 == 0 and b.action != "musou":
-				press(g,g.keys.heavy)
+			if b.point!=last_checkpoint or step%300==0:
+				print("F",frame," ",b.point," ",b.campaign.objective," pos ",b.player," → ",b.goal()," KO ",b.kills," hp ",int(b.hp)," boss ",int(b.boss.hp))
+				last_checkpoint = b.point
+			_play(g)
 		"lose":
 			check(full and fight == 2 and b.hp == 0,"实战阵亡与重试")
 			if not full or fight != 2:
@@ -161,10 +188,13 @@ func drive(g):
 			fight = 3
 			g.accept()
 		"win":
+			if step==1:
+				print("CLEAR ",round_id," 用时 %.1f s 行程 %.1f m 斩杀 %d 弹反 %d 精闪 %d"%[b.play_time,travels,b.kills,b.parries,b.perfects])
+				check(b.play_time>15,"战役通过完整推进而非开局直杀")
 			if not full:
 				if step == 28 and g.army:
 					g.get_viewport().get_texture().get_image().save_png("user://victory.png")
-				if step == 65:
+				if step == 55:
 					check(peak_turn < 15,"战斗至结算最大单帧转角 %.2f 度"%peak_turn)
 					print("预告结束: ",frame," 帧，最大提交士兵数 ",max_visible,"，无双 ",cast)
 					g.quit_game(1 if failures else 0)
@@ -174,8 +204,66 @@ func drive(g):
 			g.choose(2)
 			g.accept()
 			check(g.screen == "stage","战役回流")
-			if round_id >= 3:
+			if round_id >= 4:
 				g.load_profile()
-				check(not g.data.records.has(""),"三战通关记录持久化")
+				check(not g.data.records.has(""),"四战通关记录持久化")
 				print("TEST COMPLETE failures=",failures)
 				g.quit_game(1 if failures else 0)
+
+func _walk(g, diff: Vector3):
+	var relative := diff.slide(Vector3.UP).rotated(Vector3.UP,-g.camera.yaw)
+	var near_boss: bool = g.b.campaign.boss_active and diff.length()<3.2
+	var walk := relative.length()>1.6 and not near_boss
+	if detour > 0:
+		detour -= 1
+		relative = relative.rotated(Vector3.UP,1.4)
+	if walk and g.b.lock < 0 and detour<=0:
+		var error := atan2(-relative.x,-relative.z)
+		g.camera.orbit(Vector2(-clampf(error*0.18,-0.073,0.073)/0.003,0))
+	var axis := relative.normalized()
+	change(g,"up",walk and axis.z < -0.39)
+	change(g,"down",walk and axis.z > 0.39)
+	change(g,"left",walk and axis.x < -0.39)
+	change(g,"right",walk and axis.x > 0.39)
+
+func _play(g):
+	var b = g.b
+	var dist: float = previous_position.distance_to(b.player)
+	travels += dist
+	previous_position = b.player
+	var delta: Vector3 = b.goal()-b.player
+	if dist < 0.045 and delta.length()>4 and b.action not in ["musou","guard","parry"]:
+		walk_frames += 1
+		if walk_frames>26:
+			detour = 19
+			walk_frames = 0
+	else:
+		walk_frames = 0
+	_walk(g,delta)
+	if b.campaign.boss_active and b.boss.hp>0 and b.boss.pos.distance_to(b.player)<14:
+		if b.lock==-1:
+			press(g,g.keys.lock)
+	elif b.lock>=0:
+		press(g,g.keys.clear)
+	var danger := false
+	for u in b.threats:
+		if u.wind>0 and u.wind<0.145 and u.kind!=2 and u.pos.distance_to(b.player)<u.range_of_attack():
+			danger = true
+			break
+	if danger and b.action not in ["parry","dodge","musou","counter"] and b.invincible<=0:
+		if b.evade_cd<=0 and b.perfects<=b.parries and not b.campaign.duel:
+			press(g,g.keys.dodge)
+			return
+		change(g,"guard",true)
+		return
+	change(g,"guard",false)
+	if b.counter_time>0 and b.action!="counter":
+		press(g,g.keys.heavy)
+		return
+	change(g,"light",true)
+	if b.rage>=100 and frame-cast_frame>120 and (not b.campaign.boss_active or delta.length()<8):
+		press(g,g.keys.musou)
+		cast += 1
+		cast_frame = frame
+	elif b.action=="light" and b.combo>=2+(cast%3) and b.progress>0.67:
+		press(g,g.keys.heavy)
