@@ -24,13 +24,13 @@ func _check_land(b,c)->void:
 		highest=maxf(highest,u.pos.y)
 		lowest=minf(lowest,u.pos.y)
 	assert(highest>lowest,"阵地应存在高差")
-	var road:Vector3=land.at(land.road_x(-45),-45)
-	var field:Vector3=land.at(80,-45)
+	var road:Vector3=land.at(land.road_x(-72),-72)
+	var field:Vector3=land.at(120,-72)
 	assert(land.pace(road,Vector3.ZERO)>land.pace(field,Vector3.ZERO),"官道必须比野地快")
-	assert(land.HALF>60 and land.Z_MIN<-150,"战役地图必须显著扩大")
+	assert(land.HALF>=130 and land.Z_MIN<=-300 and land.SCALE>=3.9,"战役地图须约四倍线性放大")
 	var hills:=0
-	for z in range(-120,-25):
-		var start:Vector3=land.at(-30,z)
+	for z in range(-190,-40):
+		var start:Vector3=land.at(-48,z)
 		var rise:float=land.height(start+Vector3.FORWARD)-land.height(start+Vector3.BACK)
 		if absf(rise)>0.1:
 			var uphill:=Vector3.FORWARD*signf(rise)
@@ -41,15 +41,21 @@ func _check_land(b,c)->void:
 		var p:=gate.get_center()
 		assert(land.blocked(p) and land.constrain(p,0.45).z!=p.z,"关闭的关门必须阻挡移动和飞行物")
 	if b.stage==3:
-		assert(land.pace(land.at(0,land.FORD_Z),Vector3.FORWARD)>land.pace(land.at(25,land.FORD_Z),Vector3.FORWARD),"过桥快于涉水")
-	assert(c.posts.size()>=4,"每关应有多处阵地")
+		assert(land.pace(land.at(0,land.FORD_Z),Vector3.FORWARD)>land.pace(land.at(40,land.FORD_Z),Vector3.FORWARD),"过桥快于涉水")
+	assert(c.posts.size()>=7,"每关应加密中途阵地")
+	var origin:Vector3=c.posts[0].pos
+	var span:=0.0
+	for post in c.posts:
+		span=maxf(span,origin.distance_to(post.pos))
+	var march:float=span/(9.2*1.18*1.12)
+	assert(march>=20.0 and march<=45.0,"据点纵深乘骑行军应约 20–40 秒")
 	if b.stage==0:
 		var spawn:Vector3=b.player
 		var vitality:float=b.hp
-		b.player=land.at(-45,-10)
+		b.player=land.at(-72,-16)
 		c.tick(b,2)
 		assert(c.volley<=0,"侧翼不能引来主路齐射")
-		b.player=land.at(0,-10)
+		b.player=land.at(0,-16)
 		c.tick(b,2)
 		assert(c.volley>0,"烽台应能压制官道")
 		c.tick(b,c.volley)
@@ -104,7 +110,7 @@ func _check_route(b,c,field)->void:
 			attacks+=1
 		c.tick(b,step)
 		stuck=stuck+1 if b.player.is_equal_approx(old) and b.point==prev else 0
-		if stuck>160 or marched>9000:
+		if stuck>220 or marched>16000:
 			assert(false,"目标路线阻塞：%s，位置 %s，目标 %s"%[c.objective,b.player,c.goal(b)])
 			return
 	assert(c.terrain.opened==c.terrain.doors.size(),"结束时所有关门均应可通行")

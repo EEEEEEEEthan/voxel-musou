@@ -202,7 +202,7 @@ func _radar():
 	draw_arc(c,46,0,TAU,64,Color(WHITE,0.15),1,true)
 	var angle: float = game.camera.yaw
 	var origin := Vector2(b.player.x,b.player.z)
-	var zoom := 0.58
+	var zoom := 0.36
 	for i in range(0,b.units.size(),5):
 		var u = b.units[i]
 		if u.hp <= 0:
@@ -313,7 +313,7 @@ func _hud():
 		_target(goal + Vector3.UP*3.6,"%d m"%ceili(goal.distance_to(b.player)),false)
 	for post in b.campaign.posts:
 		var dist: float = post.pos.distance_to(b.player)
-		if dist < 6.5 or dist > 90:
+		if dist < 10.0 or dist > 140:
 			continue
 		var tag := ("我军 · " if post.side > 0 else "敌军 · ")+str(post.label)
 		if post.capture > 0.05:

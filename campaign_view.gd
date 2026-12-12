@@ -15,8 +15,8 @@ var _count:=0
 var _marks:=0
 func build(terrain)->void:
 	_terrain=terrain
-	_props=_batch(720,false)
-	_runes=_batch(360,true)
+	_props=_batch(1400,false)
+	_runes=_batch(720,true)
 func _batch(capacity:int,glow:bool)->MultiMesh:
 	var material:=StandardMaterial3D.new()
 	material.vertex_color_use_as_albedo=true
@@ -58,11 +58,15 @@ void fragment(){
 	add_child(node)
 	return out
 func _box(p:Vector3,x:float,y:float,z:float,w:float,h:float,d:float,c:Color,basis3:=Basis.IDENTITY)->void:
+	if _count>=_props.instance_count:
+		return
 	var pos:=p+Vector3(x,y,z)
 	_props.set_instance_transform(_count,Transform3D(basis3.scaled_local(Vector3(w,h,d)),pos))
 	_props.set_instance_color(_count,c)
 	_count+=1
 func _light(p:Vector3,size:Vector3,c:Color,rotation3:=Basis.IDENTITY)->void:
+	if _marks>=_runes.instance_count:
+		return
 	_runes.set_instance_transform(_marks,Transform3D(rotation3.scaled_local(size),p))
 	_runes.set_instance_color(_marks,c)
 	_marks+=1
@@ -75,26 +79,26 @@ func sync(b,t:float)->void:
 	match b.stage:
 		0:
 			_ram(c)
-			_standard(_terrain.at(-47.5,-45),RED if b.point==0 else JADE,t)
+			_standard(_terrain.at(-76,-72),RED if b.point==0 else JADE,t)
 		1:
 			if b.point<4:
 				if c.drum<c.WING_POWER:
 					_drum(c.wing(true))
-					_ring(c.wing(true),6.5,c.drum/c.WING_POWER,28,GOLD)
+					_ring(c.wing(true),9.5,c.drum/c.WING_POWER,32,GOLD)
 				if c.beacon<c.WING_POWER:
 					_standard(c.wing(false),RED,t)
-					_ring(c.wing(false),6.5,c.beacon/c.WING_POWER,28,GOLD)
+					_ring(c.wing(false),9.5,c.beacon/c.WING_POWER,32,GOLD)
 				if b.point==2:
-					var stores:Vector3=_terrain.at(c.flank*55,-130)
+					var stores:Vector3=_terrain.at(c.flank*88,-208)
 					for j in 6:
 						var x:=float(j%3-1)*1.9
 						var y:=0.8+floorf(j/3.0)*1.5
 						_box(stores,x,y,0,1.8,1.5,1.9,WOOD)
 						_box(stores,x,y,0,0.55,1.6,2.0,BRASS if j%2==0 else RED)
 				if b.point==3:
-					_standard(_terrain.at(0,-42.5),RED,t)
+					_standard(_terrain.at(0,-68),RED,t)
 			if c.duel:
-				_ring(c.arena,28.0,0.0,84,GOLD)
+				_ring(c.arena,42.0,0.0,96,GOLD)
 				if c.warning>0:
 					_lane(b.boss.pos,c.charge_direction,t)
 		2:
@@ -204,10 +208,10 @@ func _camp(post:Dictionary,t:float)->void:
 	var p:Vector3=post.pos
 	var banner:=JADE if post.side>0 else RED
 	_standard(p,banner,t)
-	_ring(p,6.2,post.capture,28,GOLD if post.side<0 else JADE)
+	_ring(p,9.0,post.capture,32,GOLD if post.side<0 else JADE)
 	for side in [-1,1]:
-		_box(p,side*3.4,0.9,0,2.6,1.9,3.4,WOOD)
-		_box(p,side*3.4,2.0,0,2.9,0.28,3.7,banner)
+		_box(p,side*4.5,1.0,0,3.4,2.3,4.2,WOOD)
+		_box(p,side*4.5,2.3,0,3.7,0.32,4.6,banner)
 func _pack(p:Vector3,t:float)->void:
 	var bob:=0.25+0.12*sin(t*5.0)
 	_box(p,0,bob,0,0.85,0.55,0.55,CREAM)

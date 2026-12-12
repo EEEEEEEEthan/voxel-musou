@@ -1,15 +1,15 @@
 extends RefCounted
-const SCALE:=2.5
-const WIDTH:=257
-const OX:=128
-const OZ:=192
-const HALF:=90.0
-const Z_MIN:=-192.0
-const Z_MAX:=42.0
-const PASSES:=[Vector2(-17.5,-15),Vector2(17.5,-55),Vector2(-17.5,-95),Vector2(17.5,-135),Vector2(-17.5,-175)]
-const BRIDGES:=[-57.5,0.0,57.5]
-const FORD_Z:=-15.0
-const HALF_PORT:=11.25
+const SCALE:=4.0
+const WIDTH:=385
+const OX:=160
+const OZ:=320
+const HALF:=140.0
+const Z_MIN:=-308.0
+const Z_MAX:=68.0
+const PASSES:=[Vector2(-28,-24),Vector2(28,-88),Vector2(-28,-152),Vector2(28,-216),Vector2(-28,-280)]
+const BRIDGES:=[-92.0,0.0,92.0]
+const FORD_Z:=-24.0
+const HALF_PORT:=18.0
 var stage:int
 var opened:=0
 var walls:Array[AABB]=[]
@@ -27,9 +27,9 @@ func _init(mission:int)->void:
 		var z:=row-OZ
 		match stage:
 			0:_roads[row]=0
-			1:_roads[row]=15.0*sin((z-15)*0.056)
-			2:_roads[row]=-17.5*cos((z+15)*PI/40.0)
-			3:_roads[row]=12.5*sin((z-FORD_Z)*0.068)*smoothstep(12.5,40,absf(z-FORD_Z))
+			1:_roads[row]=24.0*sin((z-24)*0.035)
+			2:_roads[row]=-28.0*cos((z+24)*PI/64.0)
+			3:_roads[row]=20.0*sin((z-FORD_Z)*0.042)*smoothstep(20,64,absf(z-FORD_Z))
 		for col in WIDTH:
 			var x:=col-OX
 			_elevations[row*WIDTH+col]=_relief(x,z,_roads[row])
@@ -44,50 +44,53 @@ func _hill(x:float,z:float,cx:float,cz:float,w:float,d:float)->float:
 	var delta:=Vector2((x-cx)/w,(z-cz)/d)
 	return 1.0-smoothstep(0,1,delta.length())
 func _relief(x:float,z:float,road:float)->float:
-	var edge:=(1.0-smoothstep(68,90,absf(x)))*(1.0-smoothstep(22,45,z))
-	edge*=smoothstep(-148,-128,z) if stage<2 else smoothstep(-212,-182,z)
+	var edge:=(1.0-smoothstep(108,140,absf(x)))*(1.0-smoothstep(35,72,z))
+	edge*=smoothstep(-236,-204,z) if stage<2 else smoothstep(-340,-290,z)
 	if edge<=0:
 		return 0
 	var h:=0.0
 	match stage:
 		0:
-			h=9.4*_hill(x,z,-48,-45,42,48)+7.2*_hill(x,z,52,-100,38,46)
-			h+=3.1*_hill(x,z,0,-80,58,52)-2.0*_hill(x,z,32,-20,32,28)
-			h+=4.6*_hill(x,z,-62,-110,28,34)+3.8*_hill(x,z,58,-55,26,30)
-			h+=1.8*sin(x*0.09)*cos(z*0.07)*smoothstep(-120,-40,z)
+			h=10.5*_hill(x,z,-76,-72,67,77)+8.0*_hill(x,z,83,-160,61,74)
+			h+=3.5*_hill(x,z,0,-128,93,83)-2.2*_hill(x,z,51,-32,51,45)
+			h+=5.2*_hill(x,z,-99,-176,45,54)+4.3*_hill(x,z,93,-88,42,48)
+			h+=4.0*_hill(x,z,-70,-220,40,50)+3.6*_hill(x,z,80,-240,36,44)
+			h+=2.0*sin(x*0.056)*cos(z*0.044)*smoothstep(-192,-64,z)
 		1:
-			h=10.2*_hill(x,z,48,-48,40,46)+8.4*_hill(x,z,-52,-85,38,52)
-			h-=3.6*_hill(x,z,0,-100,36,34)
-			h+=2.2*sin(x*0.072)*cos(z*0.064)*smoothstep(-80,-35,z)
-			h+=5.5*_hill(x,z,62,-130,30,36)+4.2*_hill(x,z,-58,-40,26,28)
+			h=11.4*_hill(x,z,76,-77,64,74)+9.4*_hill(x,z,-83,-136,61,83)
+			h-=4.0*_hill(x,z,0,-160,58,54)
+			h+=2.5*sin(x*0.045)*cos(z*0.04)*smoothstep(-128,-56,z)
+			h+=6.2*_hill(x,z,99,-208,48,58)+4.7*_hill(x,z,-93,-64,42,45)
+			h+=3.8*_hill(x,z,0,-240,50,40)
 		2:
-			var foothills:=(1.0+sin(z*0.084+x*0.02))*3.8*smoothstep(12,48,absf(x-road))
-			h=foothills+4.6*(1.0+cos((z+95)*PI/80))*0.5
-			h+=3.2*_hill(x,z,-55,-70,34,40)+2.8*_hill(x,z,60,-140,32,38)
+			var foothills:=(1.0+sin(z*0.052+x*0.012))*4.4*smoothstep(19,77,absf(x-road))
+			h=foothills+5.2*(1.0+cos((z+152)*PI/128))*0.5
+			h+=3.6*_hill(x,z,-88,-112,54,64)+3.2*_hill(x,z,96,-224,51,61)
+			h+=2.8*_hill(x,z,0,-200,48,40)
 		3:
-			h=11.0*_hill(x,z,-55,-105,48,58)+8.4*_hill(x,z,50,-142,52,62)
-			h+=5.8*_hill(x,z,45,-52,36,30)-2.4*_hill(x,z,0,-88,28,58)
-			h+=4.0*_hill(x,z,-48,-155,30,34)
-			var channel:=1.0-smoothstep(7.5,16.0,absf(z-FORD_Z))
-			h=lerpf(h,-2.1*smoothstep(7.5,12.5,_bridge_distance(x)),channel)
+			h=12.3*_hill(x,z,-88,-168,77,93)+9.4*_hill(x,z,80,-227,83,99)
+			h+=6.5*_hill(x,z,72,-83,58,48)-2.7*_hill(x,z,0,-141,45,93)
+			h+=4.5*_hill(x,z,-77,-248,48,54)+3.5*_hill(x,z,90,-180,40,50)
+			var channel:=1.0-smoothstep(12.0,25.6,absf(z-FORD_Z))
+			h=lerpf(h,-2.4*smoothstep(12.0,20.0,_bridge_distance(x)),channel)
 	return h*edge
 func _bridge_distance(x:float)->float:
-	return minf(absf(x),absf(absf(x)-57.5))
+	return minf(absf(x),absf(absf(x)-92.0))
 func road_x(z:float)->float:
 	var row:=clampf(z+OZ,0,WIDTH-2)
 	return lerpf(_roads[int(row)],_roads[int(row)+1],row-int(row))
 func flank_x(z:float)->float:
 	if stage==3:
-		return 57.5*smoothstep(0,28,25-z)
-	return 52.5*smoothstep(0,50,25-z)*smoothstep(-142,-88,z)
+		return 92.0*smoothstep(0,45,40-z)
+	return 84.0*smoothstep(0,80,40-z)*smoothstep(-227,-141,z)
 func _speed(x:float,z:float,road:float)->float:
-	if stage==3 and absf(z-FORD_Z)<=10.0:
-		return 1.62 if _bridge_distance(x)<=7.5 else 0.40
-	if absf(x-road)<=12.0:
-		return 1.72
-	if stage!=2 and absf(absf(x)-flank_x(z))<6.5:
-		return 1.42
-	return 0.84 if stage!=1 else 0.74
+	if stage==3 and absf(z-FORD_Z)<=16.0:
+		return 1.2 if _bridge_distance(x)<=12.0 else 0.38
+	if absf(x-road)<=18.0:
+		return 1.18
+	if stage!=2 and absf(absf(x)-flank_x(z))<10.0:
+		return 1.08
+	return 0.82 if stage!=1 else 0.72
 func height(p:Vector3)->float:
 	var x:=clampf(p.x+OX,0.0,float(WIDTH)-1.001)
 	var z:=clampf(p.z+OZ,0.0,float(WIDTH)-1.001)
@@ -149,36 +152,38 @@ func mesh(material:Material)->ArrayMesh:
 func _defenses()->void:
 	if stage<2:
 		for sign_x in [-1,1]:
-			_add(sign_x*81.25,-155,138,14,12)
-			for x in [16.75,47.5,85.0]:
-				_add(sign_x*x,-148.25,7.25,4.25,12)
-			_add(sign_x*17.5,-145.25,4,4,3)
-			_add(sign_x*26.75,-146.75,1,1,14)
+			_add(sign_x*130,-248,220,22,14)
+			for x in [27,76,136]:
+				_add(sign_x*x,-237,12,7,14)
+			_add(sign_x*28,-232,6,6,4)
+			_add(sign_x*43,-235,1.6,1.6,16)
 			for i in 2:
-				_add(sign_x*37.5,-176.25-i*21,27.5,16,9)
+				_add(sign_x*60,-282-i*34,44,26,11)
 	if stage==0:
-		_add(0,-155,25,3,10,true)
+		_add(0,-248,40,5,12,true)
 		for side in [-1,1]:
-			_crosswall(side*28.75,-70,25)
-			_crosswall(side*42,-115,18)
+			_crosswall(side*46,-112,40)
+			_crosswall(side*67,-184,29)
+			_crosswall(side*50,-220,24)
 	if stage==1:
-		_crosswall(-25,-30,40)
-		_crosswall(27.5,-75,35)
-		_crosswall(-20,-120,28)
+		_crosswall(-40,-48,64)
+		_crosswall(44,-120,56)
+		_crosswall(-32,-192,45)
+		_crosswall(36,-250,40)
 	if stage==2:
 		for gate in PASSES:
 			var left:float=gate.x-HALF_PORT
 			var right:float=gate.x+HALF_PORT
-			_crosswall((left-97.5)*0.5,gate.y,left+97.5)
-			_crosswall((right+97.5)*0.5,gate.y,97.5-right)
-			_add(gate.x,gate.y,HALF_PORT*2,2.5,5,true)
+			_crosswall((left-156)*0.5,gate.y,left+156)
+			_crosswall((right+156)*0.5,gate.y,156-right)
+			_add(gate.x,gate.y,HALF_PORT*2,4,6,true)
 	if stage==3:
-		_crosswall(-32.5,-65,28)
-		_crosswall(30,-105,25)
-		_crosswall(-35,-132,25)
-		_crosswall(28,-160,22)
+		_crosswall(-52,-104,45)
+		_crosswall(48,-168,40)
+		_crosswall(-56,-211,40)
+		_crosswall(45,-256,35)
 func _crosswall(x:float,z:float,w:float)->void:
-	var wall:=_add(x,z,w,2.25,4.0)
+	var wall:=_add(x,z,w,3.6,5.0)
 	walls.append(wall)
 func _add(x:float,z:float,w:float,d:float,h:float,door:=false)->AABB:
 	var box:=AABB(Vector3(x-w*0.5,height(Vector3(x,0,z)),z-d*0.5),Vector3(w,h,d))

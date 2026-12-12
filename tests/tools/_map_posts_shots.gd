@@ -25,15 +25,15 @@ func _ready()->void:
 	var legion=load("res://legion.gd").new()
 	vp.add_child(legion)
 	legion.build(battle)
-	camera.position=Vector3(55,110,85)
-	camera.look_at(Vector3(0,6,-110))
+	camera.position=Vector3(90,160,130)
+	camera.look_at(Vector3(0,8,-160))
 	world.tick(4.0,0.016,battle)
 	legion.draw_army(4.0,0.016,camera,false)
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
 	_save(vp,"map_panorama.png")
-	var post:Dictionary=c.posts[1]
-	battle.player=post.pos+Vector3(5,0,8)
+	var post:Dictionary=c.posts[2]
+	battle.player=post.pos+Vector3(6,0,10)
 	c._claim(battle,post,1)
 	c.packs.append({"pos":post.pos+Vector3(2,0,-2),"life":20.0})
 	world.tick(9.0,0.016,battle)
