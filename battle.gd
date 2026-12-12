@@ -22,6 +22,10 @@ const TECHNIQUES = [
 ]
 const PARRY_WINDOW = 0.19
 const DODGE_WINDOW = 0.20
+const JUMP_SPEED = 9.4
+const GRAVITY = 26.0
+const CHARGE_START = 0.18
+const CHARGE_STEP = 0.28
 
 class Unit:
 	var kind: int
@@ -144,6 +148,11 @@ var move_time := 0.0
 var play_time := 0.0
 var time_scale := 1.0
 var threats: Array[Unit] = []
+var air := 0.0
+var rise := 0.0
+var charge_level := 0
+var _charge_kind := ""
+var _charge_time := 0.0
 var _dodge_origin := Vector3.ZERO
 var _dodge_time := 0.0
 var _slow_scale := 1.0
@@ -160,6 +169,8 @@ var _slow := 0.0
 var _stop := 0.0
 var _rng := RandomNumberGenerator.new()
 var _crowd := {}
+func grounded() -> bool:
+	return air <= 0.04 and rise <= 0.0
 
 func _init(mission: int, general: int, rank: int, temper := 0):
 	stage = mission
@@ -320,37 +331,43 @@ func attack_parry(attacker: Unit):
 
 func _attack():
 	var special := action == "musou"
-	var heavy := action in ["heavy","counter"]
+	var heavy := action in ["heavy","counter","charge","dive","land"]
 	var last := _next_beat+1 == move_set.beats
 	var power := move_set.power * (1+0.075*(level-1)) / move_set.beats
-	power *= (1.09 if forge == 0 else 1.0)*build.damage(action)
-	var radius := move_set.radius + build.radius(action)
+	var scale_key := "heavy" if action in ["charge","dive","land"] else action
+	power *= (1.09 if forge == 0 else 1.0)*build.damage(scale_key)
+	var radius := move_set.radius + build.radius(scale_key)
 	if special and level >= 3:
 		radius += 2.0
-	if special or action == "counter" or (heavy and last and hero == 2):
-		effect.emit(action, player, face, radius)
+	if special or action == "counter" or action == "land" or (heavy and last and hero == 2):
+		effect.emit("heavy" if action in ["charge","dive","land"] else action, player, face, radius)
 	var old := hits
+	var reach_y := 5.4 if action in ["air","dive"] else 3.2
 	for u in units:
 		if u.hp <= 0 or u.kind == 4 or (campaign.duel and u != boss):
 			continue
 		var to := u.pos - player
-		if to.length_squared() > radius * radius or absf(to.y) > 3.2:
+		if to.length_squared() > radius * radius or absf(to.y) > reach_y:
 			continue
 		var d := to.slide(Vector3.UP).normalized()
 		if face.dot(d) < move_set.spread and to.length_squared() > 2.6:
 			continue
 		if to.length_squared() > 8.0 and campaign.terrain.blocked(player + to*0.5 + Vector3.UP):
 			continue
-		if u.kind == 1 and not heavy and not special and u.face.dot(d) < -0.2:
+		if u.kind == 1 and not heavy and not special and action != "air" and u.face.dot(d) < -0.2:
 			_damage(u, power * 0.24, d * 3, true)
 		else:
 			var push := 27.0 if special else (18.0 if heavy else 8.0)
+			if action == "air":
+				push = 6.0
+			elif action == "dive" or action == "land":
+				push = 22.0
 			_damage(u,power,d*(push if last else -2.0),true)
 	if (stage!=3 or last) and campaign.strike(self,power,radius):
 		_combo()
 	if hits > old:
 		strike = 1
-		var strong := last and (heavy or special or combo == 4)
+		var strong := last and (heavy or special or combo == 4 or action == "land")
 		shake = 1.0 if strong else 0.32
 		pulse = 1.0 if strong else 0.31
 		_stop = 0.067 if strong else (0.028 if last else 0.016)
@@ -362,11 +379,21 @@ func _start_move(mode: String, branch: int):
 	_begin(mode,move_set.duration)
 	_next_beat = 0
 	_chain = duration + 0.37 if mode == "light" else 0.0
-	_rage_budget = (18 if mode == "light" else 25)*build.rage_gain
+	_rage_budget = (18 if mode in ["light","air"] else 25)*build.rage_gain
 	last_move = move_set.title
-	move_time = 0.69 if mode == "light" else 1.15
-	sound.emit("heavy" if mode == "counter" else mode)
+	move_time = 0.69 if mode in ["light","air"] else 1.15
+	var fx := mode
+	if mode == "charge":
+		fx = "heavy" if branch >= 10 else "light"
+	elif mode in ["dive","land"]:
+		fx = "heavy"
+	elif mode == "air":
+		fx = "light"
+	sound.emit("heavy" if mode == "counter" else fx)
 	_buffer_time = 0
+	_charge_kind = ""
+	_charge_time = 0
+	charge_level = 0
 
 func _begin(mode: String, seconds: float):
 	action = mode
@@ -388,6 +415,18 @@ func _nearest() -> int:
 			index = i
 	return index
 
+func _release_charge():
+	if charge_level <= 0 or _charge_kind == "":
+		_charge_kind = ""
+		_charge_time = 0
+		charge_level = 0
+		if action == "charge":
+			action = "idle"
+		return
+	var heavy_charge := _charge_kind == "heavy"
+	var stage := charge_level
+	_start_move("charge",stage+(10 if heavy_charge else 0))
+
 func _control(dt: float, move: Vector3, held: Dictionary, tapped: Dictionary):
 	if lock >= 0 and (units[lock].hp <= 0 or units[lock].pos.distance_squared_to(player) > 36*36 or (campaign.duel and units[lock] != boss)):
 		lock = -1
@@ -395,7 +434,7 @@ func _control(dt: float, move: Vector3, held: Dictionary, tapped: Dictionary):
 		lock = _nearest() if lock < 0 else -1
 	if tapped.has("clear"):
 		lock = -1
-	for cmd in ["light","heavy","dodge","musou"]:
+	for cmd in ["light","heavy","dodge","musou","jump"]:
 		if tapped.has(cmd):
 			_buffer = cmd
 			_buffer_time = 0.34
@@ -410,7 +449,7 @@ func _control(dt: float, move: Vector3, held: Dictionary, tapped: Dictionary):
 		else:
 			message("无双尚未蓄满")
 		_buffer_time = 0
-	if _buffer_time > 0 and _buffer == "dodge" and evade_cd <= 0 and action != "musou":
+	if _buffer_time > 0 and _buffer == "dodge" and evade_cd <= 0 and action != "musou" and grounded():
 		_begin("dodge", 0.34)
 		_dodge_origin = player
 		_dodge_time = DODGE_WINDOW
@@ -419,47 +458,150 @@ func _control(dt: float, move: Vector3, held: Dictionary, tapped: Dictionary):
 		invincible = maxf(invincible,0.41)
 		evade_cd = 0.65*build.dodge_cd
 		_buffer_time = 0
+		_charge_kind = ""
+		charge_level = 0
 		sound.emit("dodge")
-	if action in ["light","heavy"] and progress > 0.54 and held.has("guard"):
+	if _buffer_time > 0 and _buffer == "jump" and grounded() and action in ["idle","guard","charge"]:
+		rise = JUMP_SPEED
+		air = 0.08
+		_begin("jump",0.28)
+		_buffer_time = 0
+		_charge_kind = ""
+		charge_level = 0
+		sound.emit("dodge")
+	if action in ["light","heavy","charge"] and progress > 0.54 and held.has("guard"):
 		action = "idle"
-	if action == "idle" or action == "guard":
+		_charge_kind = ""
+		charge_level = 0
+	var can_act := action == "idle" or action == "guard" or action == "charge" or action == "jump"
+	if can_act:
 		if lock >= 0:
 			face = (units[lock].pos - player).slide(Vector3.UP).normalized()
 		elif move.length_squared() > 0:
 			face = move
-		if _buffer_time > 0 and _buffer == "heavy" and counter_time > 0:
+		if not grounded():
+			if _buffer_time > 0 and _buffer == "heavy" and action != "dive":
+				_start_move("dive",0)
+				rise = minf(rise,-14.0)
+			elif _buffer_time > 0 and _buffer == "light" and action not in ["air","dive","land"]:
+				_start_move("air",0)
+		elif _buffer_time > 0 and _buffer == "heavy" and counter_time > 0:
 			counter_time = 0
 			var chase := (focus - player).slide(Vector3.UP)
 			if chase.length_squared() > 0.05:
 				face = chase.normalized()
 			_start_move("counter",0)
 			invincible = 0.39
-		elif held.has("guard"):
+		elif held.has("guard") and grounded():
+			_charge_kind = ""
+			charge_level = 0
 			if action != "guard":
 				guard_time = 0
 				_begin("guard", 1.0)
 			guard_time += dt
-		elif _buffer_time > 0 and _buffer == "heavy":
-			_start_move("heavy",combo if _chain > 0 else 0)
-		elif held.has("light") or (_buffer_time > 0 and _buffer == "light"):
-			_start_move("light",1 if _chain <= 0 else combo % 4 + 1)
-	if action != "idle" and action != "guard":
+		else:
+			var holding_light := held.has("light")
+			var holding_heavy := held.has("heavy")
+			if holding_heavy and not holding_light and grounded():
+				if _charge_kind != "heavy":
+					_charge_kind = "heavy"
+					_charge_time = 0
+					charge_level = 0
+				_charge_time += dt
+				if _buffer == "heavy":
+					_buffer_time = 0
+				if _charge_time >= CHARGE_START:
+					charge_level = clampi(1+int((_charge_time-CHARGE_START)/CHARGE_STEP),1,3)
+					if action != "charge":
+						_begin("charge",1.0)
+			elif holding_light and not holding_heavy and grounded():
+				if _charge_kind != "light":
+					_charge_kind = "light"
+					_charge_time = 0
+					charge_level = 0
+				_charge_time += dt
+				if _buffer == "light":
+					_buffer_time = 0
+				if _charge_time >= CHARGE_START:
+					charge_level = clampi(1+int((_charge_time-CHARGE_START)/CHARGE_STEP),1,3)
+					if action != "charge":
+						_begin("charge",1.0)
+			else:
+				if charge_level > 0 and _charge_kind != "":
+					_release_charge()
+				elif _charge_kind != "" and _charge_time > 0.0 and _charge_time < CHARGE_START:
+					var tap_kind := _charge_kind
+					_charge_kind = ""
+					_charge_time = 0
+					charge_level = 0
+					if action == "charge":
+						action = "idle"
+					if tap_kind == "heavy":
+						_start_move("heavy",combo if _chain > 0 else 0)
+					else:
+						_start_move("light",1 if _chain <= 0 else combo % 4 + 1)
+				elif _buffer_time > 0 and _buffer == "heavy":
+					_start_move("heavy",combo if _chain > 0 else 0)
+				elif _buffer_time > 0 and _buffer == "light":
+					_start_move("light",1 if _chain <= 0 else combo % 4 + 1)
+				elif _charge_kind != "":
+					_charge_kind = ""
+					_charge_time = 0
+					charge_level = 0
+					if action == "charge":
+						action = "idle"
+	if action != "idle" and action != "guard" and action != "charge":
 		progress = minf(1.0, progress + dt / duration)
-		if action in ["heavy","light","musou","counter"] and _next_beat < move_set.beats and progress >= move_set.beat_time(_next_beat):
+		if action in ["heavy","light","musou","counter","charge","air","dive","land"] and _next_beat < move_set.beats and progress >= move_set.beat_time(_next_beat):
 			_attack()
 			_next_beat += 1
 		if progress >= 1:
+			if action == "dive" and not grounded():
+				progress = 0.92
+			elif action == "dive" and grounded():
+				_start_move("land",0)
+				impact = 1.0
+				blast = 0.72
+				shake = 1.0
+				_cinematic("finish",player,0.28,0.22)
+			else:
+				action = "idle"
+	elif action == "charge":
+		combo = charge_level
+		progress = 0.35+0.18*charge_level
+	elif action == "jump":
+		progress = minf(1.0,progress+dt/duration)
+		if progress >= 1.0 or rise < 0.0:
 			action = "idle"
 	var desired := move * 9.2
 	if action == "dodge":
 		desired = face * (23 - 13*progress)
-	elif action in ["heavy","light","counter","musou"]:
-		var thrust := move_set.step * sin(PI*clampf(progress/0.53,0,1))
-		desired = move * (5.9 if action == "light" else 2.5) + face * thrust
-	elif action != "idle":
+	elif action in ["heavy","light","counter","musou","charge","air"]:
+		var thrust := move_set.step * sin(PI*clampf(progress/0.53,0,1)) if move_set else 0.0
+		desired = move * (5.9 if action in ["light","air"] else 2.5) + face * thrust
+	elif action == "dive":
+		desired = move * 2.0 + face * 4.0
+	elif action == "land":
+		desired = Vector3.ZERO
+	elif action != "idle" and action != "jump":
 		desired *= 0.23
+	if not grounded():
+		desired *= 0.82 if action != "dive" else 1.0
 	speed = speed.lerp(desired, 1 - exp(-dt * 21))
-	player = constrain(player + speed*dt*campaign.terrain.pace(player,speed.normalized()),0.52)
+	var pace: float = campaign.terrain.pace(player,speed.normalized())
+	player = constrain(player + speed*dt*pace,0.52)
+	rise -= GRAVITY * dt
+	air = maxf(0.0,air+rise*dt)
+	if air <= 0.04:
+		if rise < -8.0 and action == "dive":
+			_start_move("land",0)
+			impact = 1.0
+			blast = 0.72
+			shake = 1.0
+			_cinematic("finish",player,0.28,0.22)
+		rise = 0.0
+		air = 0.0
+	player.y += air
 
 func constrain(p: Vector3, radius: float) -> Vector3:
 	return campaign.terrain.constrain(p,radius)
@@ -728,7 +870,7 @@ const FIELDS = ["player", "face", "hp", "rage", "kills", "record", "friends", "r
 	"phase","enemy_hp","_slow","_stop","blast","finish","_chain","hits","_hits_time",
 	"precision","closeup","focus","counter_time","parries","perfects","milestone","banner_time",
 	"_slow_scale","_next_beat","_rage_budget","_dodge_origin","_dodge_time","_parry_time","play_time",
-	"guard_time","forge","last_move","move_time"]
+	"guard_time","forge","last_move","move_time","air","rise","charge_level","_charge_kind","_charge_time"]
 
 func snapshot() -> Dictionary:
 	var data := {"units": [], "rng": _rng.state,"campaign":campaign.snapshot(),"build":build.loadout}
@@ -743,7 +885,7 @@ func restore(data: Dictionary):
 	max_hp += 115 * (int(data.forge == 1) - int(forge == 1))
 	for field in FIELDS:
 		set(field, data[field])
-	if action in ["heavy","light","musou","counter"]:
+	if action in ["heavy","light","musou","counter","charge","air","dive","land"]:
 		move_set = Move.new(hero,action,combo)
 	Build.restore(self,data)
 	_rng.state = data.rng

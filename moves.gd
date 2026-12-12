@@ -19,6 +19,24 @@ const BRANCH = [
 ]
 const BURST = ["双龙破","青龙啸","裂地吼","龙胆无双"]
 const STYLE = ["双剑连舞","长刀横扫","重矛震地","银枪突进"]
+const CHARGE_LIGHT = [
+	["旋剑斩","交刃雷光","双龙穿云"],
+	["月牙扫","青龙旋斩","斩岳一刀"],
+	["蛇矛突","旋风扫营","怒吼踏阵"],
+	["银枪点","疾刺三连","龙胆突进"],
+]
+const CHARGE_HEAVY = [
+	["挑燕斩","落雷十字","仁王震荡"],
+	["拖刀回马","升龙斩","雷龙坠"],
+	["崩山砸","虎咆震地","碎岳坠击"],
+	["回马枪","穿云枪","百鸟坠星"],
+]
+const AIR = [
+	["燕剪","双剑坠击"],
+	["月斩","偃月坠"],
+	["矛扫","蛇矛砸地"],
+	["枪挑","龙胆坠击"],
+]
 
 ## 同一派生序列，武将各有侧重。数值依次是总伤、触及距离、夹角余弦、
 ## 进身速度、二次打点、动作时长；余弦 -1 表示周身，窄角长距离为直线突击。
@@ -62,6 +80,49 @@ func _init(hero: int, mode: String, combo: int):
 				[0.35,0.1,-0.48,-1.0],[0.5,0.35,-0.65,-1.0]][hero][index]
 			step = [5.6,3.7,3.2,7.6][hero]
 			beats = 2 if (hero == 0 or hero == 3) and index == 3 else 1
+		"charge":
+			var heavy_charge := combo >= 10
+			var stage := clampi(combo-10 if heavy_charge else combo,1,3)
+			if heavy_charge:
+				title = CHARGE_HEAVY[hero][stage-1]
+				power = [210,286,372][stage-1] * [1.0,1.12,1.2,1.05][hero]
+				radius = [5.4,6.8,8.4][stage-1] + [0.2,0.9,0.4,1.1][hero]
+				spread = [-0.35,-0.75,-1.0][stage-1]
+				step = [4,2,6][stage-1]
+				beats = [1,2,2][stage-1]
+				duration = [0.52,0.64,0.78][stage-1]
+			else:
+				title = CHARGE_LIGHT[hero][stage-1]
+				power = [96,148,214][stage-1] * [1.0,1.12,1.18,1.05][hero]
+				radius = [4.8,5.9,7.2][stage-1] + [0.15,0.7,0.35,0.9][hero]
+				spread = [0.05,-0.4,-1.0][stage-1]
+				step = [7,4,3][stage-1]
+				beats = [1,1,2][stage-1]
+				duration = [0.42,0.52,0.66][stage-1]
+		"air":
+			title = AIR[hero][0]
+			power = [62,78,88,70][hero]
+			radius = [4.6,5.8,5.2,6.4][hero]
+			spread = -0.15
+			step = 2
+			beats = 1
+			duration = 0.36
+		"dive":
+			title = AIR[hero][1]
+			power = [168,198,226,184][hero]
+			radius = [5.2,6.4,6.0,6.8][hero]
+			spread = -0.55
+			step = 0
+			beats = 1
+			duration = 0.44
+		"land":
+			title = ["落地冲击","雷龙落地","震地冲击","枪落惊尘"][hero]
+			power = [118,142,168,128][hero]
+			radius = [6.4,7.6,8.2,7.0][hero]
+			spread = -1
+			step = 0
+			beats = 1
+			duration = 0.38
 		"counter":
 			title = ["追风双剪","飞龙在天","破胆怒击","惊鸿返照"][hero]
 			power = 260

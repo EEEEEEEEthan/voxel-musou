@@ -82,7 +82,13 @@ func follow(b: Battle, dt: float):
 		lateral += 1.8*(1-smoothstep(3.0,12.0,aim.length()))
 	# 重心随跑动略滞后；转向输入直接作用于机臂，避免指针粘滞。
 	center = center.lerp(b.player,1-exp(-13*dt))
-	var high := 2.15 + 0.42*rush + b.blast*0.4
+	var high := 2.15 + 0.42*rush + b.blast*0.4 + b.air*0.22
+	if b.action == "dive":
+		high += 0.55
+		distance = maxf(4.2,distance-0.8)
+	elif b.action == "land":
+		high += 0.25
+		distance += 0.35
 	var pull := Vector3.ZERO
 	var lens := 0.0
 	# 特写仅偏移取景机臂，绝不修改输入的朝向或锁定轴线。
