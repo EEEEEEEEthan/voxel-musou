@@ -146,9 +146,11 @@ func _say(text:String,reply:="")->void:
 func _boss(b,title:String,p:Vector3,health:float)->void:
 	boss_active=true
 	boss_name=title
+	health*=b.enemy_scale()
 	b.enemy_hp=health
 	_boss_health=health
 	b.phase=0
+	b._phase_seen=0
 	var u=b.boss
 	u.pos=p
 	u.hp=health

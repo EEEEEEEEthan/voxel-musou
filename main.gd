@@ -35,7 +35,7 @@ const MENUS = {
 	"home": ["开始战役", "继续", "设置", "退出"],
 	"stage": MISSIONS + ["返回主菜单"],
 	"hero": NAMES + ["返回战役选择"],
-	"settings": ["画面品质", "整体音量", "摇杆死区", "键位设置", "返回"],
+	"settings": ["画面品质", "整体音量", "摇杆死区", "战斗难度", "键位设置", "返回"],
 	"pause": ["继续战斗", "设置", "重新挑战", "保存并返回主菜单"],
 	"win": ["下一战役", "再战一次", "战役选择", "返回主菜单"],
 	"lose": ["重新挑战", "战役选择", "返回主菜单"]
@@ -58,7 +58,7 @@ var clock := 0.0
 var finale := 0.0
 var reward := 0
 var data := {"xp": [0,0,0,0], "records": ["","","",""], "high": true, "volume": 7, "keys": DEFAULTS.duplicate(),
-	"pads": PAD_DEFAULTS.duplicate(), "deadzone": 0.22, "last": -1, "general": 1, "forge": [0,0,0,0], "battle": {}}
+	"pads": PAD_DEFAULTS.duplicate(), "deadzone": 0.22, "difficulty": 1, "last": -1, "general": 1, "forge": [0,0,0,0], "battle": {}}
 var migrated := false
 var keys: Dictionary
 var pads: Dictionary
@@ -147,6 +147,9 @@ func ensure_controls():
 	if not data.has("deadzone") or typeof(data.deadzone) not in [TYPE_FLOAT,TYPE_INT]:
 		data.deadzone = 0.22
 	data.deadzone = clampf(float(data.deadzone),0.05,0.5)
+	if not data.has("difficulty") or typeof(data.difficulty) not in [TYPE_INT,TYPE_FLOAT]:
+		data.difficulty = 1
+	data.difficulty = clampi(int(data.difficulty),0,Battle.DIFF_NAMES.size()-1)
 	keys = data.keys
 	pads = data.pads
 
@@ -216,7 +219,7 @@ func level(i: int) -> int:
 	return mini(10,1+int(data.xp[i]/100.0))
 
 func _build(stage: int, who: int):
-	b = Battle.new(stage,who,level(who),data.forge[who])
+	b = Battle.new(stage,who,level(who),data.forge[who],int(data.get("difficulty",1)))
 	Build.apply(b,data)
 	if not headless:
 		if _world != stage:
@@ -361,8 +364,10 @@ func accept(direction := 1):
 					volume()
 				2:
 					data.deadzone = clampf(snappedf(data.deadzone+direction*0.05,0.05),0.05,0.5)
-				3: enter("bindings")
-				4: enter(back)
+				3:
+					data.difficulty = posmod(int(data.difficulty)+direction,Battle.DIFF_NAMES.size())
+				4: enter("bindings")
+				5: enter(back)
 			save_profile()
 		"bindings":
 			if selected == LABELS.size():
@@ -371,7 +376,7 @@ func accept(direction := 1):
 				ensure_controls()
 				save_profile()
 			elif selected == LABELS.size()+1:
-				enter("settings",3)
+				enter("settings",4)
 			else:
 				waiting = true
 
@@ -424,7 +429,7 @@ func key(code: int, pressed: bool):
 			data.forge[selected] = posmod(data.forge[selected]+(1 if code == KEY_RIGHT else -1),3)
 			save_profile()
 			music.fx("ui")
-		elif screen == "settings" and selected < 3 and code in [KEY_LEFT,KEY_RIGHT]:
+		elif screen == "settings" and selected < 4 and code in [KEY_LEFT,KEY_RIGHT]:
 			accept(1 if code == KEY_RIGHT else -1)
 
 func pad_button(code: int, pressed: bool):
@@ -459,7 +464,7 @@ func pad_button(code: int, pressed: bool):
 				data.forge[selected] = posmod(data.forge[selected]+(1 if code == JOY_BUTTON_DPAD_RIGHT else -1),3)
 				save_profile()
 				music.fx("ui")
-			elif screen == "settings" and selected < 3:
+			elif screen == "settings" and selected < 4:
 				accept(1 if code == JOY_BUTTON_DPAD_RIGHT else -1)
 
 func pad_axis(axis: int, value: float):

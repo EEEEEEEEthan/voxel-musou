@@ -88,8 +88,11 @@ func burst(mode: String, at: Vector3, dir: Vector3, radius: float):
 	var color := [SUN, JADE, Color("ff8642"), Color("70d9ff")][sim.hero] as Color
 	if mode == "triumph":
 		color = SUN
-	if mode in ["spark", "slam"]:
-		color = RED if mode == "slam" else SUN
+	if mode in ["spark", "slam", "mark"]:
+		color = RED if mode != "spark" else SUN
+	if mode == "mark":
+		waves.append([mode, at, dir, radius, Color(RED, 0.92), 0.0, 0.85])
+		return
 	if mode != "spark":
 		var life := 0.29 if mode == "light" else (0.68 if mode == "musou" else 0.43)
 		waves.append([mode, at, dir, radius, color, 0.0, life])
@@ -140,6 +143,8 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 	var boss := b.boss
 	enemy.visible = boss.hp > 0 or boss.fall > 0
 	enemy.position = boss.pos
+	if boss.launch > 0 and boss.hp > 0:
+		enemy.position.y += sin(boss.launch * PI / 0.48) * 2.35
 	enemy.basis = Basis(Vector3.UP,atan2(-boss.face.x, -boss.face.z))
 	if boss.hp <= 0:
 		var fall := clampf(1-boss.fall/0.55+end_time,0,1)
@@ -148,9 +153,12 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 			enemy.fit_ground(b.campaign.terrain,fall)
 	elif boss.stun > 0:
 		enemy.pose(t,0,"hit",0.5,1)
-	elif boss.wind > 0 or boss.recovery > 0 or boss.dash > 0:
-		var phase := 0.4*(1-boss.wind/boss.telegraph) if boss.wind > 0 else 1-0.6*boss.recovery/0.38
-		enemy.pose(t,0,"heavy" if boss.style in [1,2] else "light",clampf(phase,0,1),boss.style+1)
+	elif boss.wind > 0 or boss.recovery > 0 or boss.dash > 0 or boss.launch > 0:
+		var phase := 0.4*(1-boss.wind/boss.telegraph) if boss.wind > 0 else 1-0.6*boss.recovery/maxf(0.01,0.38)
+		if boss.launch > 0:
+			phase = 1.0-boss.launch/0.48
+		var heavy := boss.style in [1, 2, 3, 4]
+		enemy.pose(t,0,"heavy" if heavy else "light",clampf(phase,0,1),clampi(boss.style,0,4)+1)
 	else:
 		enemy.pose(t,1 if boss.moving else 0,"idle",0,1)
 	var shadows := 0
@@ -306,6 +314,14 @@ func _draw_fx(dt: float, menu: bool):
 					var p := u.pos + u.face*(1.8+i*1.55)
 					p.y = sim.campaign.terrain.height(p)+0.12
 					_strip(p,0.55,0.24,tint,atan2(u.face.x,-u.face.z)-1.3,2.6)
+			elif u==sim.boss and u.style==3:
+				var land := u.aim+Vector3.UP*0.14
+				land.y = sim.campaign.terrain.height(u.aim)+0.14
+				_strip(land,4.4,0.22,tint,0,TAU)
+				_strip(land,4.4*ratio,0.34,Color(tint,0.8),0,TAU)
+			elif u==sim.boss and u.style==4:
+				_strip(ring,u.range_of_attack(),0.2,tint,0,TAU)
+				_strip(ring,u.range_of_attack()*ratio,0.36,Color(tint,0.78),0,TAU)
 			else:
 				var reach := u.range_of_attack()
 				var span := TAU if u.style==2 or (u.kind==1 and u.style==1) else 3.4
@@ -322,9 +338,14 @@ func _draw_fx(dt: float, menu: bool):
 			waves.remove_at(i)
 			continue
 		var r: float = w[3] * (1.0 - pow(1.0-k, 3.0))
-		var p: Vector3 = w[1] + Vector3.UP * (0.19 if w[0] == "slam" else 1.3-k*0.57)
+		var p: Vector3 = w[1] + Vector3.UP * (0.19 if w[0] in ["slam","mark"] else 1.3-k*0.57)
+		p.y = sim.campaign.terrain.height(w[1]) + (0.14 if w[0] == "mark" else 0.19)
 		var angle := atan2(w[2].x,-w[2].z) - 2.5 + k * 1.2
 		var arc := 4.5 if w[0] == "light" else TAU
+		if w[0] == "mark":
+			_strip(p, w[3],0.18,Color(w[4],1.0-k*0.35),0,TAU)
+			_strip(p, w[3]*(0.35+0.65*sin(k*PI)),0.28,Color(RED,0.85-k*0.4),0,TAU)
+			continue
 		_strip(p, r,0.55,Color(w[4],1-k),angle,arc,0.36)
 		_strip(p, r+0.06,0.09,Color(PALE,1-k),angle,arc,0.36)
 		if w[0] == "musou":

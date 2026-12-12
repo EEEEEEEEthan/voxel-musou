@@ -138,8 +138,13 @@ func _menu():
 			text(value,x+324,y+47,23,c,true)
 		elif title and i == 1 and not dim:
 			text(g.MISSIONS[g.data.last],x+183,baseline-1,17,c)
-		elif mode == "settings" and i < 3:
-			var opt: String = ("精细" if g.data.high else "流畅") if i == 0 else (str(g.data.volume*10)+" %" if i == 1 else str(roundi(g.data.deadzone*100))+" %")
+		elif mode == "settings" and i < 4:
+			var opt: String
+			match i:
+				0: opt = "精细" if g.data.high else "流畅"
+				1: opt = str(g.data.volume*10)+" %"
+				2: opt = str(roundi(g.data.deadzone*100))+" %"
+				_: opt = g.Battle.DIFF_NAMES[int(g.data.get("difficulty",1))]
 			mid("‹   "+opt+"   ›",x+340,baseline,21,c)
 		elif mode == "bindings" and i < g.LABELS.size():
 			var wait_tip := "按下新按键…" if g.device == "gamepad" else "按下新键…"
