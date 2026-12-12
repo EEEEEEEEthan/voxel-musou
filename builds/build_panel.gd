@@ -8,6 +8,7 @@ var _hero:int
 var _draft:Dictionary
 var _art:int
 var _hint:String
+var _pad:=false
 func _ready()->void:
 	layer=10
 	add_child(_board)
@@ -19,6 +20,7 @@ func open(data:Dictionary,general:int)->void:
 	_draft=_rules.loadout_for(data,general)
 	_art=0
 	_hint=""
+	_pad=false
 	_board.hover=KEY_NONE
 	_refresh()
 	show()
@@ -64,13 +66,34 @@ func key(code:int)->void:
 			_close(code!=KEY_ESCAPE)
 			return
 	_refresh()
+func _pad_key(code:int)->void:
+	match code:
+		JOY_BUTTON_X:key(KEY_1)
+		JOY_BUTTON_Y:key(KEY_2)
+		JOY_BUTTON_RIGHT_SHOULDER:key(KEY_3)
+		JOY_BUTTON_DPAD_UP:key(KEY_UP)
+		JOY_BUTTON_DPAD_DOWN:key(KEY_DOWN)
+		JOY_BUTTON_DPAD_LEFT:key(KEY_LEFT)
+		JOY_BUTTON_DPAD_RIGHT:key(KEY_RIGHT)
+		JOY_BUTTON_LEFT_SHOULDER,JOY_BUTTON_BACK:key(KEY_R)
+		JOY_BUTTON_A:key(KEY_ENTER)
+		JOY_BUTTON_B,JOY_BUTTON_START:key(KEY_ESCAPE)
+		_:pass
 func _input(event:InputEvent)->void:
 	if event is InputEventKey:
+		_pad=false
 		get_viewport().set_input_as_handled()
 		if event.pressed and not event.echo:
 			_board.hover=KEY_NONE
 			key(event.keycode)
+	elif event is InputEventJoypadButton:
+		_pad=true
+		get_viewport().set_input_as_handled()
+		if event.pressed:
+			_board.hover=KEY_NONE
+			_pad_key(event.button_index)
 	elif event is InputEventMouseMotion or event is InputEventMouseButton:
+		_pad=false
 		get_viewport().set_input_as_handled()
 		var art:int=_board.art_at(event.position)
 		if art>=0:

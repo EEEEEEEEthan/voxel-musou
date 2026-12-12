@@ -59,7 +59,7 @@ func bar(x: float,y: float,w: float,h: float,f: float,c: Color):
 		panel(x+4,y+2,(w-6)*f,2,Color(WHITE,0.5),1)
 
 func box(i: int) -> Rect2:
-	var y: float = {"home":329,"stage":211,"hero":207,"settings":241,"bindings":118,
+	var y: float = {"home":329,"stage":211,"hero":207,"settings":211,"bindings":118,
 		"win":382,"lose":402,"pause":250}.get(game.screen,250)
 	var spacing := 60.0
 	if game.screen in ["stage","hero"]:
@@ -107,7 +107,7 @@ func _menu():
 			"stage":
 				text("已平定   %d  /  4"% (4-g.data.records.count("")),88,181,19)
 			"settings":
-				text("左右键调整   ·   自动保存",88,197,18,MUTED)
+				text(("左右或摇杆调整" if g.device == "gamepad" else "左右键调整")+"   ·   自动保存",88,197,18,MUTED)
 			"pause":
 				text(g.MISSIONS[g.mission]+"    /    "+g.OBJECTIVES[g.mission],88,197,20)
 			"win","lose": _summary()
@@ -138,12 +138,12 @@ func _menu():
 			text(value,x+324,y+47,23,c,true)
 		elif title and i == 1 and not dim:
 			text(g.MISSIONS[g.data.last],x+183,baseline-1,17,c)
-		elif mode == "settings" and i < 2:
-			var opt: String = ("精细" if g.data.high else "流畅") if i == 0 else str(g.data.volume*10)+" %"
+		elif mode == "settings" and i < 3:
+			var opt: String = ("精细" if g.data.high else "流畅") if i == 0 else (str(g.data.volume*10)+" %" if i == 1 else str(roundi(g.data.deadzone*100))+" %")
 			mid("‹   "+opt+"   ›",x+340,baseline,21,c)
 		elif mode == "bindings" and i < g.LABELS.size():
-			var key_name := OS.get_keycode_string(g.keys[g.DEFAULTS.keys()[i]])
-			text("按下新键…" if focus and g.waiting else key_name,x+270,baseline,18,c,true)
+			var wait_tip := "按下新按键…" if g.device == "gamepad" else "按下新键…"
+			text(wait_tip if focus and g.waiting else g.control_label(g.DEFAULTS.keys()[i]),x+270,baseline,18,c,true)
 		elif focus:
 			text("›",x+box_rect.size.x-43,baseline+1,29,INK,true)
 	if mode == "stage":
@@ -152,14 +152,19 @@ func _menu():
 		text(g.YEARS[g.mission]+"   /   "+g.MISSIONS[g.mission],597,550,25,GOLD,true)
 		text(g.BRIEFS[g.mission],597,594,20,WHITE)
 	elif mode == "hero":
-		text("← →   锻造    /    "+g.FORGES[g.data.forge[g.general]],88,604,18,GOLD)
+		text(("← → 或左右" if g.device == "gamepad" else "← →")+"   锻造    /    "+g.FORGES[g.data.forge[g.general]],88,604,18,GOLD)
 		text("二级   回春     /     三级   无双扩域",88,632,16,MUTED)
 		panel(561,554,630,86,PLATE)
 		panel(560,554,202,86,GOLD)
-		text("[ B ]   战前构筑",587,605,23,INK,true)
+		text(("[ Y ]" if g.device == "gamepad" else "[ B ]")+"   战前构筑",587,605,23,INK,true)
 		text(g.Build.summary(g.data,g.general),783,605,18,WHITE,true)
 	if mode == "bindings":
-		text("鼠标左 / 右键轻重攻   ·   中键锁定   ·   滚轮调距",87,663,15,MUTED)
+		if g.device == "gamepad":
+			text("左摇杆移动   ·   右摇杆镜头   ·   LT 默认可作格挡   ·   按任意键鼠切回键盘提示",87,663,15,MUTED)
+		else:
+			text("鼠标左 / 右键轻重攻   ·   中键锁定   ·   滚轮调距   ·   手柄输入会切换提示",87,663,15,MUTED)
+	elif g.device == "gamepad":
+		text("↑ ↓  选择      A  确认"+("      B  返回" if not title else ""),88,668,17,MUTED)
 	else:
 		text("↑ ↓  选择      Enter  确认"+("      Esc  返回" if not title else ""),88,668,17,MUTED)
 	if title:
@@ -238,7 +243,7 @@ func _hud():
 		var sub := "战 技"
 		if b.counter_time > 0:
 			label = "完美弹反" if b.precision == "parry" else "精准闪避"
-			sub = "[%s] 追击"%OS.get_keycode_string(g.keys.heavy)
+			sub = "[%s] 追击"%g.control_label("heavy")
 		elif b.blast>0:
 			sub = "无  双"
 		elif b.combo > 0:
@@ -299,13 +304,13 @@ func _hud():
 	bar(101,625,250,13,b.rage/100.0,GOLD)
 	text("无双",55,648,14,GOLD,true)
 	if b.rage >= 100:
-		text("[%s]  无双就绪"%OS.get_keycode_string(g.keys.musou),106,655,16,GOLD,true,3)
+		text("[%s]  无双就绪"%g.control_label("musou"),106,655,16,GOLD,true,3)
 	text("%04d"%b.kills,1048,639,56,GOLD,true,6)
 	text("斩",1205,638,29,WHITE,true,5)
 	var hints := ""
 	for i in range(4,g.LABELS.size()):
-		hints += OS.get_keycode_string(g.keys[g.DEFAULTS.keys()[i]])+" "+g.LABELS[i]+"    "
-	mid(hints+"Esc 暂停",640,697,15,WHITE,4)
+		hints += g.control_label(g.DEFAULTS.keys()[i])+" "+g.LABELS[i]+"    "
+	mid(hints+("Start 暂停" if g.device == "gamepad" else "Esc 暂停"),640,697,15,WHITE,4)
 
 func _threats():
 	var b = game.b

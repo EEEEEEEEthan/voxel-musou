@@ -23,11 +23,18 @@ const FORGES = ["锋刃  攻击 +9%", "磐石  气血 +115", "战意  蓄能加�
 const LABELS = ["前进", "后退", "左移", "右移", "轻攻", "重击", "闪避", "格挡", "无双", "锁定", "清锁"]
 const DEFAULTS = {"up": KEY_W, "down": KEY_S, "left": KEY_A, "right": KEY_D, "light": KEY_J,
 	"heavy": KEY_K, "dodge": KEY_SPACE, "guard": KEY_L, "musou": KEY_U, "lock": KEY_Q, "clear": KEY_E}
+const AXIS_BASE := 1000
+const PAD_DEFAULTS = {
+	"up": JOY_BUTTON_DPAD_UP, "down": JOY_BUTTON_DPAD_DOWN, "left": JOY_BUTTON_DPAD_LEFT,
+	"right": JOY_BUTTON_DPAD_RIGHT, "light": JOY_BUTTON_X, "heavy": JOY_BUTTON_Y,
+	"dodge": JOY_BUTTON_B, "guard": AXIS_BASE+JOY_AXIS_TRIGGER_LEFT, "musou": JOY_BUTTON_RIGHT_SHOULDER,
+	"lock": JOY_BUTTON_LEFT_SHOULDER, "clear": JOY_BUTTON_BACK
+}
 const MENUS = {
 	"home": ["开始战役", "继续", "设置", "退出"],
 	"stage": MISSIONS + ["返回主菜单"],
 	"hero": NAMES + ["返回战役选择"],
-	"settings": ["画面品质", "整体音量", "键位设置", "返回"],
+	"settings": ["画面品质", "整体音量", "摇杆死区", "键位设置", "返回"],
 	"pause": ["继续战斗", "设置", "重新挑战", "保存并返回主菜单"],
 	"win": ["下一战役", "再战一次", "战役选择", "返回主菜单"],
 	"lose": ["重新挑战", "战役选择", "返回主菜单"]
@@ -50,9 +57,11 @@ var clock := 0.0
 var finale := 0.0
 var reward := 0
 var data := {"xp": [0,0,0,0], "records": ["","","",""], "high": true, "volume": 7, "keys": DEFAULTS.duplicate(),
-	"last": -1, "general": 1, "forge": [0,0,0,0], "battle": {}}
+	"pads": PAD_DEFAULTS.duplicate(), "deadzone": 0.22, "last": -1, "general": 1, "forge": [0,0,0,0], "battle": {}}
 var migrated := false
 var keys: Dictionary
+var pads: Dictionary
+var device := "keyboard"
 var held := {}
 var tapped := {}
 var save_path := "user://campaign.dat"
@@ -62,6 +71,10 @@ var _world := -1
 var _save_timer := 0.0
 var _left := false
 var _right := false
+var move_stick := Vector2.ZERO
+var look_stick := Vector2.ZERO
+var _axis_held := {}
+var _nav_wait := 0.0
 var save_ok := true
 var exiting := false
 
@@ -76,7 +89,7 @@ func _ready():
 	else:
 		load_profile()
 	Build.normalize(data)
-	keys = data.keys
+	ensure_controls()
 	volume()
 	add_child(field)
 	add_child(camera)
@@ -106,9 +119,66 @@ func load_profile():
 				data.battle = {}
 				migrated = true
 			Build.normalize(data)
-			keys = data.keys
+			ensure_controls()
+
+func ensure_controls():
+	if not data.has("keys") or not (data.keys is Dictionary):
+		data.keys = DEFAULTS.duplicate()
+	for id in DEFAULTS:
+		if not data.keys.has(id):
+			data.keys[id] = DEFAULTS[id]
+	if not data.has("pads") or not (data.pads is Dictionary):
+		data.pads = PAD_DEFAULTS.duplicate()
+	else:
+		for id in PAD_DEFAULTS:
+			if not data.pads.has(id):
+				data.pads[id] = PAD_DEFAULTS[id]
+	if not data.has("deadzone") or typeof(data.deadzone) not in [TYPE_FLOAT,TYPE_INT]:
+		data.deadzone = 0.22
+	data.deadzone = clampf(float(data.deadzone),0.05,0.5)
+	keys = data.keys
+	pads = data.pads
+
+const PAD_NAMES = {
+	JOY_BUTTON_A: "A", JOY_BUTTON_B: "B", JOY_BUTTON_X: "X", JOY_BUTTON_Y: "Y",
+	JOY_BUTTON_BACK: "Back", JOY_BUTTON_GUIDE: "Guide", JOY_BUTTON_START: "Start",
+	JOY_BUTTON_LEFT_STICK: "L3", JOY_BUTTON_RIGHT_STICK: "R3",
+	JOY_BUTTON_LEFT_SHOULDER: "LB", JOY_BUTTON_RIGHT_SHOULDER: "RB",
+	JOY_BUTTON_DPAD_UP: "↑", JOY_BUTTON_DPAD_DOWN: "↓", JOY_BUTTON_DPAD_LEFT: "←",
+	JOY_BUTTON_DPAD_RIGHT: "→"
+}
+func pad_label(code: int) -> String:
+	if code >= AXIS_BASE:
+		match code-AXIS_BASE:
+			JOY_AXIS_TRIGGER_LEFT: return "LT"
+			JOY_AXIS_TRIGGER_RIGHT: return "RT"
+			JOY_AXIS_LEFT_X: return "左摇杆X"
+			JOY_AXIS_LEFT_Y: return "左摇杆Y"
+			JOY_AXIS_RIGHT_X: return "右摇杆X"
+			JOY_AXIS_RIGHT_Y: return "右摇杆Y"
+			_: return "轴%d"%(code-AXIS_BASE)
+	return PAD_NAMES[code] if PAD_NAMES.has(code) else "键%d"%code
+
+func control_label(action: String) -> String:
+	if device == "gamepad":
+		return pad_label(pads[action])
+	return OS.get_keycode_string(keys[action])
+
+func use_device(kind: String):
+	if device != kind:
+		device = kind
+		if ui:
+			ui.queue_redraw()
+
+func stick_of(raw: Vector2) -> Vector2:
+	var zone: float = data.deadzone
+	var length := raw.length()
+	if length <= zone:
+		return Vector2.ZERO
+	return raw.normalized()*clampf((length-zone)/maxf(0.001,1.0-zone),0.0,1.0)
 
 func save_profile():
+	ensure_controls()
 	var file := FileAccess.open(save_path+".tmp",FileAccess.WRITE)
 	save_ok = file != null
 	if file:
@@ -174,8 +244,12 @@ func enter(mode: String, cursor := 0):
 	waiting = false
 	held.clear()
 	tapped.clear()
+	_axis_held.clear()
 	_left = false
 	_right = false
+	move_stick = Vector2.ZERO
+	look_stick = Vector2.ZERO
+	_nav_wait = 0.0
 	if not headless and not replay:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if mode == "battle" else Input.MOUSE_MODE_VISIBLE
 	if mode in ["home","stage","hero"]:
@@ -274,16 +348,19 @@ func accept(direction := 1):
 				1:
 					data.volume = posmod(data.volume+direction,11)
 					volume()
-				2: enter("bindings")
-				3: enter(back)
+				2:
+					data.deadzone = clampf(snappedf(data.deadzone+direction*0.05,0.05),0.05,0.5)
+				3: enter("bindings")
+				4: enter(back)
 			save_profile()
 		"bindings":
 			if selected == LABELS.size():
 				data.keys = DEFAULTS.duplicate()
-				keys = data.keys
+				data.pads = PAD_DEFAULTS.duplicate()
+				ensure_controls()
 				save_profile()
 			elif selected == LABELS.size()+1:
-				enter("settings",2)
+				enter("settings",3)
 			else:
 				waiting = true
 
@@ -294,18 +371,24 @@ func cancel():
 		"stage": enter("home")
 		"hero","lose","win": enter("stage",mission)
 		"settings": enter(back)
-		"bindings": enter("settings",2)
+		"bindings": enter("settings",3)
+
+func bind_action(code: int, from_pad: bool):
+	var id: String = DEFAULTS.keys()[selected]
+	var table: Dictionary = pads if from_pad else keys
+	var existing = table.find_key(code)
+	if existing:
+		table[existing] = table[id]
+	table[id] = code
+	save_profile()
+	waiting = false
 
 func key(code: int, pressed: bool):
 	if waiting and pressed:
 		if code != KEY_ESCAPE:
-			var id: String = DEFAULTS.keys()[selected]
-			var existing = keys.find_key(code)
-			if existing:
-				keys[existing] = keys[id]
-			keys[id] = code
-			save_profile()
-		waiting = false
+			bind_action(code,false)
+		else:
+			waiting = false
 		return
 	if pressed and code == KEY_ESCAPE:
 		cancel()
@@ -330,8 +413,64 @@ func key(code: int, pressed: bool):
 			data.forge[selected] = posmod(data.forge[selected]+(1 if code == KEY_RIGHT else -1),3)
 			save_profile()
 			music.fx("ui")
-		elif screen == "settings" and selected < 2 and code in [KEY_LEFT,KEY_RIGHT]:
+		elif screen == "settings" and selected < 3 and code in [KEY_LEFT,KEY_RIGHT]:
 			accept(1 if code == KEY_RIGHT else -1)
+
+func pad_button(code: int, pressed: bool):
+	if waiting and pressed:
+		if code in [JOY_BUTTON_START,JOY_BUTTON_B]:
+			waiting = false
+		else:
+			bind_action(code,true)
+		return
+	if pressed and code == JOY_BUTTON_START:
+		cancel()
+		return
+	if screen == "battle":
+		var cmd = pads.find_key(code)
+		if cmd:
+			button(cmd,pressed)
+		return
+	if not pressed or choices().is_empty():
+		return
+	match code:
+		JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN:
+			choose(posmod(selected+(-1 if code == JOY_BUTTON_DPAD_UP else 1),choices().size()))
+		JOY_BUTTON_A:
+			accept()
+		JOY_BUTTON_B:
+			cancel()
+		JOY_BUTTON_Y:
+			if screen == "hero":
+				open_build()
+		JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT:
+			if screen == "hero" and selected < NAMES.size():
+				data.forge[selected] = posmod(data.forge[selected]+(1 if code == JOY_BUTTON_DPAD_RIGHT else -1),3)
+				save_profile()
+				music.fx("ui")
+			elif screen == "settings" and selected < 3:
+				accept(1 if code == JOY_BUTTON_DPAD_RIGHT else -1)
+
+func pad_axis(axis: int, value: float):
+	match axis:
+		JOY_AXIS_LEFT_X:
+			move_stick.x = value
+		JOY_AXIS_LEFT_Y:
+			move_stick.y = value
+		JOY_AXIS_RIGHT_X:
+			look_stick.x = value
+		JOY_AXIS_RIGHT_Y:
+			look_stick.y = value
+	for action in pads:
+		var code: int = pads[action]
+		if code < AXIS_BASE or code-AXIS_BASE != axis:
+			continue
+		var down := value >= 0.45
+		if _axis_held.get(action,false) == down:
+			continue
+		_axis_held[action] = down
+		if screen == "battle":
+			button(action,down)
 
 func button(cmd: String, pressed: bool):
 	if pressed:
@@ -340,15 +479,45 @@ func button(cmd: String, pressed: bool):
 	else:
 		held.erase(cmd)
 
+func _menu_stick(dt: float):
+	if screen == "battle" or screen in ["end","build"] or choices().is_empty() or waiting:
+		_nav_wait = 0.0
+		return
+	_nav_wait = maxf(0.0,_nav_wait-dt)
+	var stick := stick_of(Vector2(move_stick.x,-move_stick.y))
+	if stick.length() < 0.55:
+		_nav_wait = 0.0
+		return
+	if _nav_wait > 0.0:
+		return
+	if absf(stick.y) >= absf(stick.x):
+		choose(posmod(selected+(-1 if stick.y > 0.0 else 1),choices().size()))
+	elif screen == "hero" and selected < NAMES.size():
+		data.forge[selected] = posmod(data.forge[selected]+(1 if stick.x > 0.0 else -1),3)
+		save_profile()
+		music.fx("ui")
+	elif screen == "settings" and selected < 3:
+		accept(1 if stick.x > 0.0 else -1)
+	_nav_wait = 0.28
+
 func _input(e: InputEvent):
 	if replay or screen == "build":
 		return
 	if e is InputEventKey and not e.echo:
+		use_device("keyboard")
 		key(e.keycode,e.pressed)
+	elif e is InputEventJoypadButton:
+		use_device("gamepad")
+		pad_button(e.button_index,e.pressed)
+	elif e is InputEventJoypadMotion:
+		use_device("gamepad")
+		pad_axis(e.axis,e.axis_value)
 	elif screen == "battle":
 		if e is InputEventMouseMotion:
+			use_device("keyboard")
 			camera.orbit(e.relative)
 		elif e is InputEventMouseButton:
+			use_device("keyboard")
 			match e.button_index:
 				MOUSE_BUTTON_LEFT: button("light",e.pressed)
 				MOUSE_BUTTON_RIGHT: button("heavy",e.pressed)
@@ -356,6 +525,7 @@ func _input(e: InputEvent):
 				MOUSE_BUTTON_WHEEL_DOWN: camera.zoom = minf(1.48,camera.zoom+0.08)
 				MOUSE_BUTTON_WHEEL_UP: camera.zoom = maxf(0.67,camera.zoom-0.08)
 	elif e is InputEventMouseMotion or e is InputEventMouseButton:
+		use_device("keyboard")
 		if screen == "hero" and ui.BUILD_BOX.has_point(e.position):
 			if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 				open_build()
@@ -406,14 +576,20 @@ func _process(delta: float):
 	if replay:
 		replay.drive(self)
 	var dt := minf(delta,0.12)
+	_menu_stick(dt)
 	if screen == "pause" or (screen in ["settings","bindings"] and back == "pause"):
 		ui.queue_redraw()
 		return
 	clock += dt
 	if screen == "battle":
-		camera.yaw += (int(_left)-int(_right)) * dt * 2.5
-		var move := Vector3(int(held.has("right"))-int(held.has("left")),0,int(held.has("down"))-int(held.has("up")))
-		move = move.normalized().rotated(Vector3.UP,camera.yaw)
+		var look := stick_of(Vector2(look_stick.x,look_stick.y))
+		camera.yaw += (int(_left)-int(_right))*dt*2.5-look.x*dt*2.8
+		camera.tilt = clampf(camera.tilt+look.y*dt*2.1,-0.38,0.84)
+		var walk := stick_of(Vector2(move_stick.x,move_stick.y))
+		var move := Vector3(int(held.has("right"))-int(held.has("left"))+walk.x,0,int(held.has("down"))-int(held.has("up"))+walk.y)
+		if move.length_squared() > 1.0:
+			move = move.normalized()
+		move = move.rotated(Vector3.UP,camera.yaw)
 		# 分步推进，低帧率下也不穿过闪避判定与箭矢。
 		var count := ceili(dt * 60)
 		for i in count:

@@ -202,10 +202,11 @@ func _draw_report(mods)->void:
 func _draw_footer()->void:
 	var p:=Vector2(header.position.x,reset.position.y)
 	draw_line(p-Vector2(0,22),Vector2(header.end.x,p.y-22),Color(GOLD,0.45))
-	_text("1 / 2 / 3  切换流派     ↑ ↓  选择修习     ← →  退还 / 修习",p+Vector2(0,18),17,WHITE)
+	var pad:bool=get_parent()!=null and bool(get_parent().get("_pad"))
+	_text("X / Y / RB  流派     ↑ ↓  修习     ← →  退还 / 修习" if pad else "1 / 2 / 3  切换流派     ↑ ↓  选择修习     ← →  退还 / 修习",p+Vector2(0,18),17,WHITE)
 	var hint:="切换和重置不损失战功，保存后下次出征生效" if _hint.is_empty() else _hint
 	_text(hint,p+Vector2(0,49),16,MUTED if _hint.is_empty() else RED)
-	for entry in [[reset,"R   重置",KEY_R],[cancel,"Esc   取消",KEY_ESCAPE],[confirm,"Enter   保存兵法",KEY_ENTER]]:
+	for entry in [[reset,"LB   重置" if pad else "R   重置",KEY_R],[cancel,"B   取消" if pad else "Esc   取消",KEY_ESCAPE],[confirm,"A   保存兵法" if pad else "Enter   保存兵法",KEY_ENTER]]:
 		var rect:Rect2=entry[0]
 		var focused:bool=hover==entry[2]
 		var primary:bool=entry[2]==KEY_ENTER

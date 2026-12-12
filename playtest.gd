@@ -86,14 +86,15 @@ func run_rules(g):
 	g.accept()
 	g.choose(1)
 	g.accept()
-	g.choose(2)
+	g.choose(3)
 	g.accept()
 	g.choose(4)
 	g.accept()
 	press(g,KEY_H)
 	g.load_profile()
-	check(not g.data.high and g.data.volume == 8 and g.data.keys.light == KEY_H,"画质、音量、改键读档")
+	check(not g.data.high and g.data.volume == 8 and g.data.keys.light == KEY_H and g.data.pads.has("musou") and g.data.deadzone > 0,"画质、音量、改键读档")
 	g.keys = g.data.keys
+	g.pads = g.data.pads
 	g.cancel()
 	g.cancel()
 
