@@ -62,7 +62,7 @@ class Unit:
 
 	func snapshot() -> Array:
 		return [pos, face, hp, wait, wind, dash, stun, recoil, moving, target, fall,
-			style,telegraph,recovery,flash,sequence,launch,aim,followup]
+			style,telegraph,recovery,flash,sequence,launch,aim,followup,kind]
 
 	func restore(row: Array):
 		pos = row[0]
@@ -84,6 +84,7 @@ class Unit:
 		launch = row[16]
 		aim = row[17]
 		followup = row[18]
+		kind = row[19]
 
 var units: Array[Unit] = []
 var boss: Unit
@@ -220,8 +221,8 @@ func _damage(u: Unit, amount: float, impulse: Vector3, by_player: bool):
 		u.flash = 0.091
 		if u.hp <= 0:
 			kills += 1
-			if kills % 25 == 0 and hp > 0:
-				hp = minf(hp + (16 if level >= 2 else 6), max_hp)
+			if kills % 25 == 0 and hp > 0 and level >= 2:
+				hp = minf(hp + 12, max_hp)
 			if kills % 100 == 0:
 				milestone = kills
 				banner_time = 2.25 if kills % 1000 == 0 else 1.45
@@ -264,7 +265,7 @@ func _incoming(attacker: Unit, damage: float):
 		perfects += 1
 		counter_time = 1.15
 		rage = minf(100,rage + 16)
-		_cinematic("evade",attacker.pos,0.34,0.34)
+		_cinematic("evade",attacker.pos if attacker else _dodge_origin,0.34,0.34)
 		effect.emit("evade",_dodge_origin,face,3.2)
 		sound.emit("dodge")
 		return
@@ -295,15 +296,16 @@ func _incoming(attacker: Unit, damage: float):
 
 func attack_parry(attacker: Unit):
 	parries += 1
-	attacker.stun = 1.45
-	attacker.wind = 0
-	attacker.dash = 0
-	attacker.followup = false
-	attacker.recoil = Vector3.ZERO
+	if attacker:
+		attacker.stun = 1.45
+		attacker.wind = 0
+		attacker.dash = 0
+		attacker.followup = false
+		attacker.recoil = Vector3.ZERO
 	counter_time = 1.25
 	_parry_time = 0.44
 	_begin("parry",0.21)
-	_cinematic("parry",attacker.pos,0.29,0.26)
+	_cinematic("parry",attacker.pos if attacker else player+face,0.29,0.26)
 	sound.emit("parry")
 	hp = minf(max_hp,hp+build.parry())
 	rage = minf(100, rage + 25)
@@ -312,8 +314,9 @@ func attack_parry(attacker: Unit):
 	pulse = 0.7
 	shake = 0.8
 	effect.emit("parry", player, face, 4)
-	face = (attacker.pos-player).slide(Vector3.UP).normalized()
-	_damage(attacker, 125, face * 12, true)
+	if attacker:
+		face = (attacker.pos-player).slide(Vector3.UP).normalized()
+		_damage(attacker, 125, face * 12, true)
 
 func _attack():
 	var special := action == "musou"
@@ -343,7 +346,7 @@ func _attack():
 		else:
 			var push := 27.0 if special else (18.0 if heavy else 8.0)
 			_damage(u,power,d*(push if last else -2.0),true)
-	if campaign.strike(self,power,radius):
+	if (stage!=3 or last) and campaign.strike(self,power,radius):
 		_combo()
 	if hits > old:
 		strike = 1
@@ -547,7 +550,7 @@ func _advance_unit(i: int, u: Unit, dt: float):
 		if (i + _frame) % 6 != 0:
 			return
 		dt *= 6
-	if u.kind < 4 and u.wind <= 0 and u.dash <= 0 and u.target < 0 and campaign.hold(self,i,u):
+	if u.kind < 5 and u.wind <= 0 and u.dash <= 0 and u.target < 0 and campaign.hold(self,i,u):
 		return
 	if u.kind != 5 and u.wind <= 0 and u.dash <= 0 and ((i + _frame) % 18 == 0 or u.target >= 0 and units[u.target].hp <= 0):
 		u.target = _target(i, u)
@@ -611,6 +614,22 @@ func _advance_unit(i: int, u: Unit, dt: float):
 			other.pos = constrain(other.pos-sep,0.44)
 		_crowd[cell] = u
 	u.pos = constrain(u.pos,0.45)
+
+func reinforce(origin: Vector3, kind: int, count: int):
+	# 重用退场单位的槽位，不打乱锁定和友军引用，也不增加实例上限。
+	var sent := 0
+	for i in ENEMIES:
+		if units[i].hp > 0 or units[i].fall > 0 or i == lock:
+			continue
+		var p := origin + Vector3((sent%12-5.5)*1.15,0,-floorf(sent/12.0)*1.22)
+		if p.distance_squared_to(player)<7*7:
+			continue
+		var next := Unit.new(kind if sent%3==0 else 0,constrain(p,0.5),_rng.randf_range(0.5,2.1))
+		next.face = (player-p).slide(Vector3.UP).normalized()
+		units[i] = next
+		sent += 1
+		if sent >= count:
+			break
 
 func _army(dt: float):
 	_frame += 1
@@ -720,6 +739,8 @@ func snapshot() -> Dictionary:
 	return data.duplicate(true)
 
 func restore(data: Dictionary):
+	# 存档中的锻造是开战时的选择。菜单后来换装不能回填旧战斗的气血。
+	max_hp += 115 * (int(data.forge == 1) - int(forge == 1))
 	for field in FIELDS:
 		set(field, data[field])
 	if action in ["heavy","light","musou","counter"]:

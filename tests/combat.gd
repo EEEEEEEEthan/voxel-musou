@@ -9,6 +9,8 @@ func _ready() -> void:
 	_chains()
 	_defense()
 	_crowds()
+	_flanks()
+	_checkpoint()
 	_camera()
 	print("战斗测试完成，失败：",failures)
 	get_tree().quit(1 if failures else 0)
@@ -40,18 +42,18 @@ func _chains():
 
 func _defense():
 	var b := Battle.new(0,1,1)
-	var soldier := b.units[0]
+	var soldier := b.units[1]
 	soldier.pos = b.player + Vector3.FORWARD*1.8
 	soldier.face = Vector3.BACK
 	soldier.wait = 0
-	b._windup(soldier,0,b.player)
+	b._windup(soldier,1,b.player)
 	var original := soldier.title()
 	check(soldier.wind>b.PARRY_WINDOW,"前摇覆盖弹反窗口")
 	b._control(0.016,Vector3.RIGHT,{},{"dodge":true})
 	check(b.perfects==0 and b.closeup==0,"无威胁时空闪")
-	b._release(soldier,0,null)
+	b._release(soldier,1,null)
 	check(b.perfects==1 and b.counter_time>0 and b.hp==b.max_hp,"闪过真实伤害")
-	b._windup(soldier,0,b.player)
+	b._windup(soldier,1,b.player)
 	check(soldier.title()!=original,"步兵交替起手")
 	b = Battle.new(0,0,1)
 	b._control(0.016,Vector3.ZERO,{"guard":true},{})
@@ -86,6 +88,45 @@ func _crowds():
 	b._camp_clock = 8.5
 	b.advance(0.02,Vector3.ZERO,{}, {})
 	check(b.friends==0 and b.routed and b.camp_lost and b.result=="","后营与友军不判负")
+	b.campaign.won=true
+	b.hp=0
+	b.advance(0.02,Vector3.ZERO,{}, {})
+	check(b.result=="lose","同帧达成主目标时阵亡优先")
+
+func _flanks():
+	for east in [true,false]:
+		var b:=Battle.new(1,1,1)
+		var c:=b.campaign
+		b.player=c.terrain.at(0,-42)
+		c.tick(b,0.1)
+		check(not c.duel and not c.boss_active,"未破阵不能直奔吕布")
+		for i in 120:
+			b.units[i].hp=0
+		b.player=c.wing(east)
+		b.action="heavy"
+		check(c.strike(b,600,5.0) and c.boss_name=="臧霸","首路击破触发对翼反扑")
+		c.tick(b,1.3)
+		check((c.volley>0)==east,"东路仍有西营齐射")
+		check((b.units[0].hp>0 and b.units[0].kind==3)==(not east),"西路仍有东岭援骑")
+		var save:=b.snapshot()
+		var restored:=Battle.new(1,1,1)
+		restored.restore(save)
+		check(restored.campaign.snapshot()==c.snapshot() and restored.units[0].kind==b.units[0].kind,"翼侧与增援兵种存档")
+		b.player=c.wing(not east)
+		check(c.strike(b,600,5.0) and c.volley==0 and c.drum>=c.WING_POWER and c.beacon>=c.WING_POWER,"可绕路同时断两翼")
+		b._begin("guard",1)
+		var before:=b.boss.hp
+		b._incoming(null,20)
+		check(b.parries==1 and b.boss.hp==before,"弹开齐射不隔空伤将")
+
+func _checkpoint():
+	var b:=Battle.new(2,3,2,1)
+	var profile:={"xp":[0,0,0,120],"builds":[{},{},{},{"style":2,"ranks":[0,0,2,0,0,2]}]}
+	b.Build.apply(b,profile)
+	b.hp-=5
+	var resumed:=Battle.new(2,3,2,0)
+	resumed.restore(b.snapshot())
+	check(resumed.hp==b.hp and resumed.max_hp==b.max_hp and resumed.forge==1,"切换锻造不会篡改战斗中的配装")
 
 func _camera():
 	var b := Battle.new(0,1,1)

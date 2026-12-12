@@ -52,8 +52,22 @@ func sync(b,t:float)->void:
 			_ram(c)
 			_standard(_terrain.at(-19,-18),RED if b.point==0 else JADE,t)
 		1:
-			if b.point==0:
-				_drum(_terrain.at(19,-19))
+			if b.point<4:
+				if c.drum<c.WING_POWER:
+					_drum(c.wing(true))
+					_ring(c.wing(true),4.4,c.drum/c.WING_POWER,22,GOLD)
+				if c.beacon<c.WING_POWER:
+					_standard(c.wing(false),RED,t)
+					_ring(c.wing(false),4.4,c.beacon/c.WING_POWER,22,GOLD)
+				if b.point==2:
+					var stores:Vector3=_terrain.at(c.flank*22,-52)
+					for j in 6:
+						var x:=float(j%3-1)*1.52
+						var y:=0.67+floorf(j/3.0)*1.32
+						_box(stores,x,y,0,1.46,1.24,1.53,WOOD)
+						_box(stores,x,y,0,0.44,1.33,1.65,BRASS if j%2==0 else RED)
+				if b.point==3:
+					_standard(_terrain.at(0,-17),RED,t)
 			if c.duel:
 				_ring(c.arena,11.2,0.0,72,GOLD)
 				if c.warning>0:

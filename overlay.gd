@@ -259,7 +259,16 @@ func _hud():
 		mid(("单 挑" if b.campaign.duel else "敌 将")+"   /   "+b.campaign.boss_name,640,59,19,WHITE,5)
 		bar(460,69,360,13,b.boss.hp/b.enemy_hp,Color("ed4739"))
 	var goal: Vector3 = b.goal()
-	if goal.distance_to(b.player)>5.8:
+	if mode==1 and b.point<4:
+		for east in [false,true]:
+			var power:float=b.campaign.drum if east else b.campaign.beacon
+			if power>=b.campaign.WING_POWER:
+				continue
+			var post:Vector3=b.campaign.wing(east)
+			var dist:=ceili(post.distance_to(b.player))
+			if dist>5 and (b.point==0 or dist<23):
+				_target(post+Vector3.UP*5.5,("东鼓 · 断骑 " if east else "西旗 · 断箭 ")+str(dist)+"m",false)
+	if goal.distance_to(b.player)>5.8 and not (mode==1 and b.point==0):
 		_target(goal + Vector3.UP*3.6,"%d m"%ceili(goal.distance_to(b.player)),false)
 	if b.lock >= 0:
 		_target(b.units[b.lock].pos+Vector3.UP*1.65,"",true)

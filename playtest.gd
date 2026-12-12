@@ -15,7 +15,7 @@ var last_forward := Vector3.ZERO
 var peak_turn := 0.0
 var captured := false
 var inspected_build := false
-var parry_next := false
+var west := false
 var last_checkpoint := -1
 var previous_position := Vector3.ZERO
 var detour := 0
@@ -23,6 +23,7 @@ var walk_frames := 0
 var baseline_hp := 0.0
 var cast_frame := -120
 var travels := 0.0
+var defenses := 0
 
 func check(ok: bool, caption: String):
 	if not ok:
@@ -40,6 +41,18 @@ func change(g, action: String, down: bool):
 		g.key(g.keys[action],down)
 
 func run_rules(g):
+	var initial: Dictionary = g.data.duplicate(true)
+	g.data.xp=[100,304,151]
+	g.data.forge=[2,1,0]
+	g.data.records=["S","B","A"]
+	g.data.battle={"hp":125}
+	g.data.erase("builds")
+	g.save_profile()
+	g.load_profile()
+	check(g.migrated and g.data.xp==[100,304,151,0] and g.data.forge==[2,1,0,0] and g.data.legacy_records==["S","B","A"] and g.data.battle.is_empty() and g.data.builds.size()==4,"旧版存档继承成长并重建四场战役")
+	g.data=initial
+	g.keys=g.data.keys
+	g.migrated=false
 	var b = g.Battle.new(0,1,1)
 	for i in range(b.ENEMIES,b.ENEMIES+b.ALLIES):
 		b._damage(b.units[i],999,Vector3.ZERO,false)
@@ -87,6 +100,7 @@ func run_rules(g):
 func drive(g):
 	frame += 1
 	if frame == 1 and not full:
+		west="west" in OS.get_cmdline_user_args()
 		for arg in OS.get_cmdline_user_args():
 			if arg.is_valid_int():
 				round_id = clampi(arg.to_int(),0,3)
@@ -118,7 +132,7 @@ func drive(g):
 				g.choose(1)
 			press(g,KEY_ENTER)
 			if full and fight == 1:
-				check(is_equal_approx(paused_at,g.b.elapsed) and g.save_ok,"战中进度读取")
+				check(is_equal_approx(paused_at,g.b.elapsed) and g.save_ok and g.b.build.loadout.style==2 and g.b.max_hp==440,"战中进度与兵法读取")
 				fight = 2
 		"stage":
 			if step == 1:
@@ -154,6 +168,9 @@ func drive(g):
 				g.choose(3)
 				g.accept()
 		"battle":
+			if not full and b.parries+b.perfects > defenses:
+				defenses = b.parries+b.perfects
+				print("F",frame," 防反 ",b.precision," 进度 ",b.point)
 			if step==1:
 				baseline_hp = b.hp
 				previous_position = b.player
@@ -182,7 +199,7 @@ func drive(g):
 			if not full and step < 35:
 				return
 			if b.point!=last_checkpoint or step%300==0:
-				print("F",frame," ",b.point," ",b.campaign.objective," pos ",b.player," → ",b.goal()," KO ",b.kills," hp ",int(b.hp)," boss ",int(b.boss.hp))
+				print("F",frame," ",b.point," ",b.campaign.objective," pos ",b.player," → ",b.goal()," KO ",b.kills," hp ",int(b.hp)," boss ",int(b.boss.hp)," 路线 ",b.campaign.flank)
 				last_checkpoint = b.point
 			_play(g)
 		"lose":
@@ -194,7 +211,9 @@ func drive(g):
 		"win":
 			if step==1:
 				print("CLEAR ",round_id," 用时 %.1f s 行程 %.1f m 斩杀 %d 弹反 %d 精闪 %d"%[b.play_time,travels,b.kills,b.parries,b.perfects])
-				check(b.play_time>15,"战役通过完整推进而非开局直杀")
+				check(b.play_time>30,"战役通过完整推进而非开局直杀")
+				if b.stage==1:
+					check(b.campaign.flank==(-1 if west else 1) and b.point==5,"两翼择路、断粮、夺旗、单挑")
 			if not full:
 				if step == 28 and g.army:
 					g.get_viewport().get_texture().get_image().save_png("user://victory.png")
@@ -236,6 +255,8 @@ func _play(g):
 	travels += dist
 	previous_position = b.player
 	var delta: Vector3 = b.goal()-b.player
+	if west and b.stage==1 and b.point==0 and b.player.x>=-4.5:
+		delta=b.campaign.terrain.at(-22,-9)-b.player
 	if dist < 0.045 and delta.length()>4 and b.action not in ["musou","guard","parry"]:
 		walk_frames += 1
 		if walk_frames>26:

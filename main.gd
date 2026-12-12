@@ -11,11 +11,11 @@ const BuildPanel = preload("res://builds/build_panel.gd")
 const NAMES = ["刘备", "关羽", "张飞", "赵云"]
 const WEAPONS = ["雌雄双剑", "青龙偃月刀", "丈八蛇矛", "龙胆亮银枪"]
 const MISSIONS = ["汜水关", "虎牢关", "千里走单骑", "长坂坡"]
-const OBJECTIVES = ["夺烽台，冲车破关，斩华雄", "破鼓入阵，单挑吕布", "过五关斩六将，抵渡口", "七进七出，再渡长坂桥"]
+const OBJECTIVES = ["夺烽台，冲车破关，斩华雄", "两翼破阵，夺旗单挑吕布", "过五关斩六将，抵渡口", "七进七出，再渡长坂桥"]
 const YEARS = ["初平元年","初平元年","建安五年","建安十三年"]
 const BRIEFS = [
 	"雄关当道，先夺山头烽火，引冲车直抵城下。",
-	"联军受阻，摧毁侧翼战鼓，直面飞将。",
+	"择东路断骑兵或西路止箭雨，迂回破营，逼吕布出阵。",
 	"挂印封金，越五关，向黄河古渡疾行。",
 	"乱军之中七次折返，夺旗破阵，归师桥头。"
 ]
@@ -328,6 +328,7 @@ func key(code: int, pressed: bool):
 			open_build()
 		elif screen == "hero" and selected < NAMES.size() and code in [KEY_LEFT,KEY_RIGHT]:
 			data.forge[selected] = posmod(data.forge[selected]+(1 if code == KEY_RIGHT else -1),3)
+			save_profile()
 			music.fx("ui")
 		elif screen == "settings" and selected < 2 and code in [KEY_LEFT,KEY_RIGHT]:
 			accept(1 if code == KEY_RIGHT else -1)
