@@ -192,7 +192,7 @@ func end_shot(b: Battle):
 			for slice in range(1,13):
 				var t := slice/12.0
 				var point := foot.lerp(eye,t)
-				var rise:float = terrain.height(point)+0.12+t*1.35-point.y
+				var rise:float = terrain.height(point)+0.12+t*1.80-point.y
 				_end_lift = maxf(_end_lift,rise/t)
 				if k>=0.70:
 					_end_land = maxf(_end_land,rise/t)
@@ -203,13 +203,13 @@ func epilogue(b: Battle, dt: float, time: float):
 	var pivot := b.player+Vector3.UP*1.5
 	var y := lerp_angle(_end_start,_end_yaw,k)+sin(time*0.41)*k*0.08
 	var radius := lerpf(Vector2(_end_offset.x,_end_offset.z).length(),5.4 if victory else 3.5,k)
-	var height := lerpf(_end_offset.y,0.78 if victory else 6.0,k)
+	var height := lerpf(_end_offset.y,1.35 if victory else 6.0,k)
 	if victory:
 		# 越过山脊再平缓落回英雄视角，收尾保留地平线。
 		var boom := lerpf(_end_lift,_end_land,smoothstep(0.70,1.0,k))
-		var clearance := maxf(boom-1.5,0.78)
+		var clearance := maxf(boom-1.5,1.35)
 		height = lerpf(height,maxf(height,clearance),smoothstep(0.0,0.48,time))
-	var target := Vector3(-1.51 if victory else -1.0,0 if victory else -1.1,0).rotated(Vector3.UP,y)
+	var target := Vector3(-1.51 if victory else -1.0,-0.18 if victory else -1.1,0).rotated(Vector3.UP,y)
 	var focus := _end_focus.lerp(pivot+target,k)
 	fov = lerpf(_end_fov,41.0,k)
 	_move_camera(b,pivot,pivot + Vector3(0,height,radius).rotated(Vector3.UP,y),focus,dt)

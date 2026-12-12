@@ -200,6 +200,16 @@ func _epilogue():
 				min_clearance=minf(min_clearance,p.y-land.height(p))
 		if frame in [6,15,26,32,39,70]:
 			army.draw_army(t,1.0/30,camera,false,t)
+			if t>=0.86:
+				for boot:MeshInstance3D in army.hero._boots:
+					var sole:=INF
+					for v:Vector3 in boot.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+						var p:=boot.global_transform*v
+						sole=minf(sole,p.y-land.height(p))
+					check(sole>=0 and sole<0.04,"左右脚分别贴坡且不穿地")
+					for index in range(1,40):
+						var ray:=boot.global_position.lerp(camera.position,index/40.0)
+						min_clearance=minf(min_clearance,ray.y-land.height(ray))
 			check(army.enemy.visible,"结算期间倒地敌将不下沉消失")
 			var low:=INF
 			var back:=INF

@@ -328,33 +328,37 @@ func _link(joint:MeshInstance3D,start:Vector3,end:Vector3)->void:
 	local.y*=axis.length()/0.382
 	joint.transform=Transform3D(local,start)
 
+# 不使用包围盒：冠羽、披风等部件的空角不是真实支点。
+func _contact_lift(part:MeshInstance3D,terrain)->float:
+	if not _contacts.has(part):
+		var unique:Dictionary[Vector3,bool]={}
+		for v:Vector3 in part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+			unique[v]=true
+		_contacts[part]=PackedVector3Array(unique.keys())
+	var world:=part.global_transform
+	var lift:=-INF
+	for v in _contacts[part]:
+		var p:=world*v
+		lift=maxf(lift,terrain.height(p)-p.y)
+	return lift
+
 # 姿态计算在主角局部平面进行。结算时再按真实地形修正落点，不能移动战斗坐标。
 func fit_ground(terrain,fall:float)->void:
 	if fall<=0:
 		var inverse:=_body.global_transform.affine_inverse()
 		for i in 2:
 			var boot:=_boots[i]
-			var ankle:=boot.global_position
-			var lift:float=terrain.height(ankle)-position.y
-			boot.position+=inverse.basis*Vector3.UP*lift
+			# 两脚分别沿坡面旋转，鞋尖与后跟都必须在雪面以上。
+			boot.global_basis=Basis(terrain.ground_tilt(boot.global_position))*boot.global_basis
+			boot.position+=inverse.basis*Vector3.UP*(_contact_lift(boot,terrain)+0.018)
 			_link(_legs[i],_legs[i].position,boot.position)
 		return
 	# 倒地后沿接触面倾斜，取各部件在坡上的最低支点，避免肩背、头盔陷地。
 	var tilt:Quaternion=terrain.ground_tilt(position)
 	basis=Basis(Quaternion.IDENTITY.slerp(tilt,smoothstep(0,0.55,fall)))*basis
-	if _contacts.is_empty():
-		# 不使用包围盒：冠羽、披风等部件的空角不是真实支点。
-		for part:MeshInstance3D in [_body,_head,_hair,_cape,_hem]+_arms+_cuffs+_boots+_legs+_weapons:
-			var unique:Dictionary[Vector3,bool]={}
-			for v:Vector3 in part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
-				unique[v]=true
-			_contacts[part]=PackedVector3Array(unique.keys())
 	var clearance:=-INF
-	for part in _contacts:
-		var world:=part.global_transform
-		for v in _contacts[part]:
-			var p:=world*v
-			clearance=maxf(clearance,terrain.height(p)-p.y)
+	for part:MeshInstance3D in [_body,_head,_hair,_cape,_hem]+_arms+_cuffs+_boots+_legs+_weapons:
+		clearance=maxf(clearance,_contact_lift(part,terrain))
 	position.y+=clearance+0.025
 
 func _arm(i:int,hand:Vector3)->void:
