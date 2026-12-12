@@ -200,10 +200,10 @@ func damage_scale(b,by_player:bool)->float:
 	if not boss_active or (duel and not by_player):
 		return 0
 	if duel:
-		if b.boss.stun>0 or _stagger>0:
-			return 1.85
 		if _wind>0 or _charge>0:
 			return 0.18
+		if b.boss.stun>0 or _stagger>0:
+			return 1.85
 		if b.boss.wind>0:
 			return 0.36
 	if b.stage==2 and b.point==0 and b.action=="light" and b.boss.face.dot(b.player-b.boss.pos)>0:

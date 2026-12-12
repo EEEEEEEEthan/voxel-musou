@@ -1,6 +1,5 @@
 extends Node3D
 
-## 汉末关城。以世界坐标建模，所有落地障碍均由主场景做 XZ 碰撞。
 var obstacles: Array[AABB] = []
 
 const SKY_SHADER := preload("res://world_sky.gdshader")
@@ -29,6 +28,8 @@ var _cloth: Color
 var _soil: Color
 var _road: Color
 var _grass: Color
+var _terrain
+var _objectives
 
 
 func build(stage: int, high: bool) -> void:
@@ -42,26 +43,45 @@ func build(stage: int, high: bool) -> void:
 	_buffers.resize(Batch.size())
 	_meshes.clear()
 	_meshes.resize(Batch.size())
-	_stage = clampi(stage, 0, 2)
+	_stage=stage
+	_terrain=load("res://terrain.gd").new(stage)
 	_rng.seed = 1820 + _stage
-	_stone = [Color("857472"), Color("61728a"), Color("887667")][_stage]
-	_cloth = [Color("d02f18"), Color("236498"), Color("137260")][_stage]
-	_soil = [Color("956c45"), Color("afbfd5"), Color("748344")][_stage]
-	_road = [Color("b58a70"), Color("8894a5"), Color("b78658")][_stage]
-	_grass = [Color("d99c36"), Color("8392a1"), Color("adad38")][_stage]
+	_stone=[Color("857472"),Color("61728a"),Color("887667"),Color("705849")][_stage]
+	_cloth=[Color("d02f18"),Color("236498"),Color("137260"),Color("453289")][_stage]
+	_soil=[Color("956c45"),Color("afbfd5"),Color("748344"),Color("767e4e")][_stage]
+	_road=[Color("b58a70"),Color("8894a5"),Color("b78658"),Color("c3995b")][_stage]
+	_grass=[Color("d99c36"),Color("8392a1"),Color("adad38"),Color("d4a23b")][_stage]
 	_lighting()
 	_paint_field()
-	_fort()
+	if stage<2:
+		_fort()
+	_fieldworks()
 	_surroundings()
 	_cover()
 	_finish_ground()
 	_flush()
+	_objectives=load("res://campaign_view.gd").new()
+	_root.add_child(_objectives)
+	_objectives.build(_terrain)
 	quality(high)
 
 
-func tick(t: float, _delta: float) -> void:
+func tick(t:float,_delta:float,b=null)->void:
 	if _wind != null:
 		_wind.set_shader_parameter("clock", t)
+	if b!=null:
+		_objectives.sync(b,t)
+		var opened:int=b.campaign.terrain.opened
+		if _terrain.opened!=opened:
+			_terrain.opened=opened
+			for i in _terrain.doors.size():
+				var box:AABB=_terrain.doors[i]
+				if i<opened:
+					obstacles.erase(box)
+				elif not obstacles.has(box):
+					obstacles.append(box)
+			if _stage==0:
+				_meshes[Batch.GATE].visible=opened==0
 
 
 func quality(high: bool) -> void:
@@ -84,12 +104,12 @@ func _lighting() -> void:
 	noise.frequency = 0.024
 	noise.fractal_octaves = 4
 	sky_mat.set_shader_parameter("clouds", ImageTexture.create_from_image(noise.get_seamless_image(256, 256)))
-	var sun_dir: Vector3 = [Vector3(-0.254, 0.18, -1), Vector3(0.29, 0.198, -1), Vector3(-0.138, 0.208, -1)][_stage]
-	var horizon: Color = [Color("ff9650"), Color("99bedf"), Color("ffe2a1")][_stage]
-	sky_mat.set_shader_parameter("zenith", [Color("362c60"), Color("12244f"), Color("277e99")][_stage])
+	var sun_dir:Vector3=[Vector3(-0.254,0.18,-1),Vector3(0.29,0.198,-1),Vector3(-0.138,0.208,-1),Vector3(0.35,0.16,-1)][_stage]
+	var horizon:Color=[Color("ff9650"),Color("99bedf"),Color("ffe2a1"),Color("ffb07b")][_stage]
+	sky_mat.set_shader_parameter("zenith",[Color("362c60"),Color("12244f"),Color("277e99"),Color("512d68")][_stage])
 	sky_mat.set_shader_parameter("horizon", horizon)
-	sky_mat.set_shader_parameter("cloud_color", [Color("a64949"), Color("495c94"), Color("faf4d0")][_stage])
-	sky_mat.set_shader_parameter("glow", [Color("ffb345"), Color("caefff"), Color("ffda77")][_stage])
+	sky_mat.set_shader_parameter("cloud_color",[Color("a64949"),Color("495c94"),Color("faf4d0"),Color("aa4556")][_stage])
+	sky_mat.set_shader_parameter("glow",[Color("ffb345"),Color("caefff"),Color("ffda77"),Color("ffc15f")][_stage])
 	sky_mat.set_shader_parameter("sun_dir", sun_dir.normalized())
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
@@ -97,7 +117,7 @@ func _lighting() -> void:
 	env.sky.sky_material = sky_mat
 	env.sky.radiance_size = Sky.RADIANCE_SIZE_32
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = [Color("efddff"), Color("c0d7ff"), Color("ffe9da")][_stage]
+	env.ambient_light_color=[Color("efddff"),Color("c0d7ff"),Color("ffe9da"),Color("ffd2e4")][_stage]
 	env.ambient_light_energy = 0.68
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	env.fog_enabled = true
@@ -106,14 +126,14 @@ func _lighting() -> void:
 	env.fog_depth_end = 170
 	env.fog_depth_curve = 1.62
 	env.fog_density = 1.0
-	env.fog_light_color = [Color("ea906b"), Color("729bda"), Color("f2c78c")][_stage]
+	env.fog_light_color=[Color("ea906b"),Color("729bda"),Color("f2c78c"),Color("d38f88")][_stage]
 	env.fog_sky_affect = 0.0
 	var world := WorldEnvironment.new()
 	world.environment = env
 	_root.add_child(world)
 	var sun := DirectionalLight3D.new()
-	sun.light_color = [Color("ffbd77"), Color("c1eaff"), Color("ffdda0")][_stage]
-	sun.light_energy = [1.26, 1.1, 1.3][_stage]
+	sun.light_color=[Color("ffbd77"),Color("c1eaff"),Color("ffdda0"),Color("ffcb88")][_stage]
+	sun.light_energy=[1.26,1.1,1.3,1.32][_stage]
 	sun.shadow_enabled = false
 	_root.add_child(sun)
 	sun.look_at(-Vector3(signf(sun_dir.x), 0.82, -0.68), Vector3.UP)
@@ -217,7 +237,12 @@ func _paint_field() -> void:
 		_paint(_rand(-56, 56), _rand(-90, 27), _rand(0.5, 5), _rand(0.25, 2), _tint(_soil, 0.09))
 	for i in range(-180, 54):
 		var z := i * 0.5
-		var center := sin(z * 0.17) * 0.7
+		var center:float=_terrain.road_x(z)
+		if _stage!=2:
+			for side in [-1,1]:
+				var flank:float=side*_terrain.flank_x(z)
+				_paint(flank,z,5.2,0.5,_tint(_soil.lerp(_road,0.78),0.05))
+				_paint(flank+1.3,z,0.5,0.5,_road.darkened(0.1))
 		var width := 11.0 + 2.0 * cos(z * 0.23) + _rand(0, 3)
 		_paint(center, z, width + 3, 0.5, _soil.lerp(_road, 0.55))
 		_paint(center, z, width, 0.5, _tint(_road, 0.024))
@@ -231,7 +256,8 @@ func _paint_field() -> void:
 		var z := _rand(-78, 18)
 		var c := _ground.get_pixel(int((x + 64) * SCALE), int((z + 96) * SCALE))
 		_paint(x, z, _rand(0.14, 1.6), _rand(0.12, 0.5), _tint(c, 0.16))
-	# 城内石板路向城外渐渐破碎。
+	if _stage>=2:
+		return
 	for row in 67:
 		for col in range(-4, 4):
 			if row < 47 or _rng.randf() > (row - 47) * 0.05:
@@ -246,20 +272,67 @@ func _finish_ground() -> void:
 	mat.albedo_texture = ImageTexture.create_from_image(_ground)
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
 	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(128, 128)
-	plane.material = mat
 	var node := MeshInstance3D.new()
-	node.mesh = plane
-	node.position.z = -32
+	node.mesh=_terrain.mesh(mat)
 	_root.add_child(node)
 	_ground = null
 
 
 func _block(x: float, z: float, w: float, h: float, d: float) -> void:
 	obstacles.append(AABB(Vector3(x - w * 0.5, 0, z - d * 0.5), Vector3(w, h, d)))
-
-
+func _fieldworks()->void:
+	for wall:AABB in _terrain.walls:
+		var z:=wall.get_center().z
+		var span:=ceili(wall.size.x)
+		var step:=wall.size.x/span
+		_shadow(wall.get_center().x,z,wall.size.x,1.2,2.3)
+		for j in span:
+			var x:=wall.position.x+(j+0.5)*step
+			var y:float=_terrain.height(Vector3(x,0,z))
+			var h:=_rand(2.65,3.24)
+			_box(x,y+h*0.5-0.25,z,step*0.9,h+0.5,0.82,_tint(WOOD,0.26))
+			_box(x,y+h+0.18,z,step*0.48,0.36,0.51,SNOW if _stage==1 else Color("e9ac66"))
+			for rail in [0.73,1.95]:
+				_box(x,y+rail,z+0.43,step,0.31,0.22,BEAM)
+			if j%7==3:
+				_banner(x,y+2.4,z,4.7,1.5)
+			if j%3==0:
+				obstacles.append(AABB(Vector3(x-step*0.5,y-0.6,z-0.45),Vector3(step*mini(span-j,3),4.3,1.06)))
+	if _stage==2:
+		obstacles.append_array(_terrain.doors)
+		for i in _terrain.doors.size():
+			var door:AABB=_terrain.doors[i]
+			var p:=door.get_center()
+			p.y=door.position.y
+			for side in [-1,1]:
+				var x:float=p.x+side*4.93
+				_box(x,p.y+2.6,p.z,0.88,6.2,1.2,RED)
+				_box(x,p.y+4.96,p.z,1.14,0.32,1.46,GOLD)
+				_lantern(x,p.y+3.62,p.z+0.75)
+			_box(p.x,p.y+5.63,p.z,11.2,0.9,1.6,BEAM)
+			_box(p.x,p.y+5.36,p.z+0.84,3.3,1.2,0.19,RED)
+			for n in i+1:
+				_box(p.x+(n-i*0.5)*0.48,p.y+5.36,p.z+1,0.21,0.68,0.18,GOLD)
+			for j in 4:
+				_box(p.x,p.y+6.2+j*0.28,p.z,13-j*0.63,0.3,3.95-j*0.96,TILES)
+			obstacles.append(AABB(Vector3(p.x-5.5,p.y+4.8,p.z-1.7),Vector3(11,2.6,3.4)))
+	if _stage==3:
+		_river()
+func _river()->void:
+	var z:float=_terrain.FORD_Z
+	_box(0,-0.73,z,76,0.2,11.2,Color("47869b"))
+	for i in 210:
+		_box(_rand(-35,35),-0.62,z+_rand(-5.3,5.3),_rand(0.45,2.3),0.03,0.17,_tint(Color("9fc2c5"),0.3))
+	for x in _terrain.BRIDGES:
+		for j in 22:
+			_box(x,-0.06,z-5.25+j*0.5,6.2,0.23,0.47,_tint(Color("995737"),0.17))
+		for side in [-1,1]:
+			_box(x+side*2.9,0.07,z,0.36,0.18,11.2,BEAM)
+			for end in [-1,1]:
+				var px:float=x+side*3.3
+				_box(px,0.37,z+end*5.4,0.56,2.84,0.56,RED)
+				_box(px,1.8,z+end*5.4,0.66,0.27,0.66,GOLD)
+			_banner(x+side*3.46,0,z+5.4,6.2,1.21)
 func _fort() -> void:
 	# 门洞过梁只挡相机，角色忽略高空障碍；两侧墩台内沿恰好位于 ±5。
 	obstacles.append(AABB(Vector3(-5, 8, -64.6), Vector3(10, 2, 5.6)))
@@ -424,7 +497,7 @@ func _brazier(x: float, y: float, z: float, s: float, smoke: bool) -> void:
 
 func _surroundings() -> void:
 	# 雾中错叠的台地。远峰不需要逐层堆实体，用高低错落的方柱构成山脊。
-	var rock: Color = [Color("665567"), Color("445273"), Color("496262")][_stage]
+	var rock:Color=[Color("665567"),Color("445273"),Color("496262"),Color("5d4057")][_stage]
 	for i in 110:
 		var a := TAU * i / 110
 		var x := sin(a) * 108
@@ -490,17 +563,17 @@ func _surroundings() -> void:
 				_tree(x, -67 - i * 2, _rand(1.5, 2.2))
 				_block(x, -67 - i * 2, 1.8, 9, 1.8)
 		2:
-			# 联营：大纛、木寨与成排军帐。
-			for side in [-1, 1]:
-				_palisade(side * 25, -58.3, 26, false)
-				_block(side * 25, -58.3, 26, 3.2, 0.8)
-				_box(side * 24, 6, -76, 17, 12, 15, WOOD)
-				_block(side * 24, -76, 17, 12, 15)
-				_tent(side * 24, -76, 2.0, 12)
+			_box(0,1.4,-83,78,0.15,8,Color("639a9c"))
+			_box(-7,1.68,-81,4.3,0.63,7,WOOD)
+			_box(-7,5.6,-82,0.18,8,0.18,BEAM)
+			for i in 6:
+				_box(-7,3.9+i*0.85,-82.2,4.6-i*0.36,0.83,0.2,Color("ffdc96"))
+		3:
+			for side in [-1,1]:
 				for j in 3:
-					_banner(side * (18 + j * 5), 12, -70, 12 if j != 1 else 16, 4)
-				_brazier(side * 17, 0, -57.9, 1.1, true)
-				_block(side * 17, -57.9, 1.6, 2, 1.6)
+					var x:float=side*(12+j*9)
+					_tower(x,0,-84,6.4,5.4,1)
+					_brazier(x,4,-83,1.8,true)
 
 
 func _palisade(x: float, z: float, length: int, along_z: bool) -> void:
@@ -557,16 +630,17 @@ func _cover() -> void:
 		var x := _rand(-39, 39)
 		var z := _rand(-56, 18)
 		var batch := Batch.SOLID if i < 150 else Batch.DETAIL
-		if absf(x) > _rand(5, 12):
+		var y:float=_terrain.height(Vector3(x,0,z))
+		if absf(x-_terrain.road_x(z))>_rand(5,12):
 			var h := _rand(0.14, 0.41)
 			var c := _tint(_grass, 0.24)
 			_paint(x, z, 0.95, 0.48, _soil.darkened(0.2))
 			for j in 4:
 				var blade := _rand(0.42, 1.15) * h
-				_box(x + j * 0.19 - 0.3, blade * 0.5, z + _rand(-0.16, 0.16), 0.14, blade, 0.13, _tint(c), batch)
+				_box(x+j*0.19-0.3,y+blade*0.5-0.05,z+_rand(-0.16,0.16),0.14,blade+0.1,0.13,_tint(c),batch)
 		else:
-			_box(x, 0.033, z, _rand(0.11, 0.32), 0.075, _rand(0.12, 0.28), _tint(_stone), batch)
-	var fleck: Color = [GOLD, SNOW, Color("ff741c")][_stage]
+			_box(x,y+0.033,z,_rand(0.11,0.32),0.075,_rand(0.12,0.28),_tint(_stone),batch)
+	var fleck:Color=[GOLD,SNOW,Color("ff741c"),Color("ffad4f")][_stage]
 	for i in (1000 if _stage == 1 else 490):
 		var size := _rand(0.042, 0.105)
 		_box(_rand(-50, 50), _rand(0, 15), _rand(-80, 18), size, size * 0.6, size,
