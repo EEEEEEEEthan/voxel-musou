@@ -31,7 +31,7 @@ func begin(b: Battle, resume: bool):
 	yaw = 0.0
 	tilt = 0.0
 	near = 0.07
-	far = 500
+	far = 900
 	center = b.player
 	_last_yaw = yaw
 	_offset = Vector3.ZERO

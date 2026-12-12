@@ -15,8 +15,8 @@ var _count:=0
 var _marks:=0
 func build(terrain)->void:
 	_terrain=terrain
-	_props=_batch(320,false)
-	_runes=_batch(160,true)
+	_props=_batch(720,false)
+	_runes=_batch(360,true)
 func _batch(capacity:int,glow:bool)->MultiMesh:
 	var material:=StandardMaterial3D.new()
 	material.vertex_color_use_as_albedo=true
@@ -75,41 +75,45 @@ func sync(b,t:float)->void:
 	match b.stage:
 		0:
 			_ram(c)
-			_standard(_terrain.at(-19,-18),RED if b.point==0 else JADE,t)
+			_standard(_terrain.at(-47.5,-45),RED if b.point==0 else JADE,t)
 		1:
 			if b.point<4:
 				if c.drum<c.WING_POWER:
 					_drum(c.wing(true))
-					_ring(c.wing(true),4.4,c.drum/c.WING_POWER,22,GOLD)
+					_ring(c.wing(true),6.5,c.drum/c.WING_POWER,28,GOLD)
 				if c.beacon<c.WING_POWER:
 					_standard(c.wing(false),RED,t)
-					_ring(c.wing(false),4.4,c.beacon/c.WING_POWER,22,GOLD)
+					_ring(c.wing(false),6.5,c.beacon/c.WING_POWER,28,GOLD)
 				if b.point==2:
-					var stores:Vector3=_terrain.at(c.flank*22,-52)
+					var stores:Vector3=_terrain.at(c.flank*55,-130)
 					for j in 6:
-						var x:=float(j%3-1)*1.52
-						var y:=0.67+floorf(j/3.0)*1.32
-						_box(stores,x,y,0,1.46,1.24,1.53,WOOD)
-						_box(stores,x,y,0,0.44,1.33,1.65,BRASS if j%2==0 else RED)
+						var x:=float(j%3-1)*1.9
+						var y:=0.8+floorf(j/3.0)*1.5
+						_box(stores,x,y,0,1.8,1.5,1.9,WOOD)
+						_box(stores,x,y,0,0.55,1.6,2.0,BRASS if j%2==0 else RED)
 				if b.point==3:
-					_standard(_terrain.at(0,-17),RED,t)
+					_standard(_terrain.at(0,-42.5),RED,t)
 			if c.duel:
-				_ring(c.arena,11.2,0.0,72,GOLD)
+				_ring(c.arena,28.0,0.0,84,GOLD)
 				if c.warning>0:
 					_lane(b.boss.pos,c.charge_direction,t)
 		2:
 			if b.point in [2,4] and not c.fire_broken:
 				var post:Vector3=c.fire_post(b.point)
 				_standard(post,RED,t)
-				_ring(post,3.2,c._work/365,24,GOLD)
+				_ring(post,5.0,c._work/365,28,GOLD)
 				for j in 8:
 					var h:=1.9+1.2*sin(t*5.0+j)
-					_light(post+Vector3(sin(j)*1.0,h*0.5,cos(j)),Vector3(0.55,h,0.55),FIRE if j%2 else GOLD)
+					_light(post+Vector3(sin(j)*1.4,h*0.5,cos(j)*1.4),Vector3(0.7,h,0.7),FIRE if j%2 else GOLD)
 			for i in range(c.terrain.opened,_terrain.doors.size()):
 				var door:AABB=_terrain.doors[i]
 				_port(door.get_center()-Vector3.UP*2)
 		3:
 			_raid(b,t)
+	for post in c.posts:
+		_camp(post,t)
+	for pack in c.packs:
+		_pack(pack.pos,t)
 	if c.volley>0:
 		_ring(c.impact_at,4.0,0,28,FIRE)
 		for j in 15:
@@ -196,6 +200,19 @@ func _ram(c)->void:
 	_box(p,0,1.72,-3.24-1.17*swing,1.25,1.25,0.79,INK)
 	for i in [-2,0,2]:
 		_box(p,0,1.72,i-0.4-1.17*swing,1.07,1.07,0.27,BRASS)
+func _camp(post:Dictionary,t:float)->void:
+	var p:Vector3=post.pos
+	var banner:=JADE if post.side>0 else RED
+	_standard(p,banner,t)
+	_ring(p,6.2,post.capture,28,GOLD if post.side<0 else JADE)
+	for side in [-1,1]:
+		_box(p,side*3.4,0.9,0,2.6,1.9,3.4,WOOD)
+		_box(p,side*3.4,2.0,0,2.9,0.28,3.7,banner)
+func _pack(p:Vector3,t:float)->void:
+	var bob:=0.25+0.12*sin(t*5.0)
+	_box(p,0,bob,0,0.85,0.55,0.55,CREAM)
+	_box(p,0,bob+0.35,0,0.35,0.75,0.35,JADE)
+	_light(p+Vector3.UP*(bob+0.9),Vector3(0.7,0.7,0.2),GOLD,Basis(Vector3.BACK,PI*0.25))
 func _raid(b,t:float)->void:
 	var i:int=mini(6,b.point/2)
 	var raid:Array=b.campaign.RAIDS[i]
