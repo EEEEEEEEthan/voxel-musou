@@ -259,6 +259,10 @@ func _hud():
 		mid(("单 挑" if b.campaign.duel else "敌 将")+"   /   "+b.campaign.boss_name,640,59,19,WHITE,5)
 		bar(460,69,360,13,b.boss.hp/b.enemy_hp,Color("ed4739"))
 	var goal: Vector3 = b.goal()
+	if mode==2 and b.point in [2,4] and b.campaign.boss_active and not b.campaign.fire_broken:
+		var fire:Vector3=b.campaign.fire_post(b.point)
+		if fire.distance_to(b.player)>5:
+			_target(fire+Vector3.UP*5.5,"断箭 · 火台",false)
 	if mode==1 and b.point<4:
 		for east in [false,true]:
 			var power:float=b.campaign.drum if east else b.campaign.beacon

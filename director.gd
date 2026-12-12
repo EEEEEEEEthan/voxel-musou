@@ -19,6 +19,7 @@ var _last_hand := 1.0
 var _event_side := 1.0
 var _focus_pull := Vector3.ZERO
 var _framed := false
+var _tracking := false
 
 func orbit(motion: Vector2):
 	yaw -= motion.x * 0.003
@@ -34,6 +35,7 @@ func begin(b: Battle, resume: bool):
 	_offset = Vector3.ZERO
 	_focus_pull = Vector3.ZERO
 	_framed = false
+	_tracking = false
 	_arm = 1.0
 	opening = 0 if resume else 1.0
 	fov = 61.0 if resume else 68.0
@@ -149,7 +151,16 @@ func _move_camera(b: Battle, pivot: Vector3, goal: Vector3, focus: Vector3, dt: 
 	position = pivot.lerp(goal,maxf(0.02,_arm))
 	position.y = maxf(position.y,b.campaign.terrain.height(position)+0.34)
 	if position.distance_squared_to(focus) > 0.001:
+		var previous := basis.get_rotation_quaternion()
 		look_at(focus)
+		# 闸门收臂和近身交错时视线可能瞬间翻转；机位立即避障，朝向限速跟进。
+		if _tracking:
+			var target := basis.get_rotation_quaternion()
+			var arc := previous.angle_to(target)
+			var limit := deg_to_rad(420)*dt
+			if arc>limit:
+				basis=Basis(previous.slerp(target,limit/arc))
+		_tracking=true
 
 func end_shot(b: Battle):
 	var anchor := b.player + Vector3.UP*1.5

@@ -31,6 +31,8 @@ const RALLY:=[
 ]
 const FIELDS:=["won","objective","dialogue","progress","boss_name","boss_active","duel","ram_z","ram_hits","ram_kick","_timer","_work","_arena","_opened","_charge","_wind","_stagger","_line","_reply","volley","impact_at","_salvo","_ambush"]
 var terrain
+var stockade:=false
+var fire_broken:=false
 # 首攻的翼侧决定后续切入方向；绕到另一翼可消灭第二种支援。
 var flank:=0
 var drum:=0.0
@@ -176,9 +178,20 @@ func _rival(b)->void:
 	_salvo=0.25
 	_ambush=false
 	volley=0
-	_boss(b,COLUMN[i],terrain.at(gate.x+(-2 if i==2 else 0),gate.y+4),[1080,1190,1140,1260,1350,1830][i])
+	var x:float=23.0 if i==2 else (-16.0 if i==4 else gate.x)
+	fire_broken=false
+	stockade=false
+	_work=0
+	_boss(b,COLUMN[i],terrain.at(x,gate.y+4),[1080,1190,1140,1260,1350,1830][i])
 	b.boss.sequence=[1,0,2,3,1,2][i]
-	_say(SALUTES[i],"关羽：封金挂印，只为今日兄弟重逢！" if i==0 else "")
+	var reply:="关羽：封金挂印，只为今日兄弟重逢！" if i==0 else ""
+	if i in [2,4]:
+		reply="斥候：击破侧翼火台，便能断箭开门！"
+		objective+=" · 破火台"
+		b.reinforce(fire_post(i),2,48)
+	_say(SALUTES[i],reply)
+func fire_post(i:int)->Vector3:
+	return terrain.at(-21,-15) if i==2 else terrain.at(24,-46)
 func _ride(b)->void:
 	var i:int=b.point/2
 	var raid:Array=RAIDS[i]
@@ -214,6 +227,8 @@ func _target(b)->Vector3:
 				3:return terrain.at(0,-17)
 				_:return terrain.at(0,-42)
 		2:
+			if stockade:
+				return fire_post(b.point)
 			return terrain.at(-7,-76)
 	var raid:Array=RAIDS[mini(6,b.point/2)]
 	var p:Vector2=raid[0]
@@ -288,6 +303,21 @@ func _outpost(b,power:float,radius:float)->bool:
 	b.sound.emit("kill")
 	return true
 func strike(b,power:float,radius:float)->bool:
+	# 火台与守将可任选先后。先毁台能提前熄灭齐射，斩将不会自动清空守备。
+	if b.stage==2 and b.point in [2,4] and not fire_broken:
+		var post:=fire_post(b.point)
+		if b.player.distance_to(post)<=minf(radius+0.5,5.5):
+			_work+=power
+			b.effect.emit("spark",post+Vector3.UP,Vector3.UP,3.0)
+			if stockade:
+				progress=minf(1.0,_work/365)
+			if _work>=365:
+				fire_broken=true
+				volley=0
+				b.effect.emit("slam",post,Vector3.DOWN,4.2)
+				_say("军士：火台已毁，箭雨停了！")
+				objective="%s · 斩%s  %d/6"%[STATIONS[b.point],COLUMN[b.point],b.point]
+			return true
 	if b.stage==1 and b.point<4 and _outpost(b,power,radius):
 		return true
 	if won or boss_active:
@@ -352,7 +382,7 @@ func _recover(b,amount:float)->void:
 	b.rage=minf(100,b.rage+22)
 	b.sound.emit("parry")
 func _defense(b,dt:float)->void:
-	var pass_fire:bool=b.stage==2 and b.point in [1,2,4] and boss_active
+	var pass_fire:bool=b.stage==2 and b.point in [1,2,4] and not fire_broken and (boss_active or stockade)
 	var signal_fire:bool=b.stage==0 and b.point==0
 	var west_fire:bool=b.stage==1 and b.point in [1,2,3] and beacon<WING_POWER
 	if not signal_fire and not pass_fire and not west_fire:
@@ -368,7 +398,7 @@ func _defense(b,dt:float)->void:
 		return
 	if signal_fire and (absf(b.player.x)>7.5 or b.player.z>2):
 		return
-	if pass_fire and b.player.distance_squared_to(b.boss.pos)>18*18:
+	if pass_fire and b.point==1 and b.player.distance_squared_to(b.boss.pos)>18*18:
 		return
 	_salvo-=dt
 	if _salvo<=0:
@@ -535,6 +565,12 @@ func _victory(b)->void:
 			won=true
 			_say("曹操：酒犹温，华雄已伏诛！" if b.stage==0 else "吕布：今日且收兵，来日再战！")
 		2:
+			if b.point in [2,4] and not fire_broken:
+				stockade=true
+				progress=_work/365
+				objective="摧毁"+("西" if b.point==2 else "东")+"侧火台 · 解除封锁"
+				_say("军士：守将已死，火台却还在发令！")
+				return
 			if b.point!=1:
 				_open(b)
 			b.point+=1
@@ -586,13 +622,18 @@ func tick(b,dt:float)->void:
 			if b.point==4 and b.player.distance_to(_target(b))<6.5:
 				_challenge(b)
 		2:
-			if b.player.distance_to(_target(b))<3.5:
+			if stockade:
+				if fire_broken:
+					_victory(b)
+			elif b.player.distance_to(_target(b))<3.5:
 				won=true
 				progress=1
 				_say("关羽：大哥，云长来了！")
 		3:_sortie(b,dt)
 func snapshot()->Dictionary:
 	var data:={"boss_health":_boss_health,"drum":drum,"beacon":beacon,"flank":flank}
+	data.stockade=stockade
+	data.fire_broken=fire_broken
 	for field in FIELDS:
 		data[field]=get(field)
 	return data
@@ -600,6 +641,8 @@ func restore(b,data:Dictionary)->void:
 	for field in FIELDS:
 		set(field,data[field])
 	_boss_health=data.boss_health
+	stockade=data.stockade
+	fire_broken=data.fire_broken
 	drum=data.drum
 	beacon=data.beacon
 	flank=data.flank

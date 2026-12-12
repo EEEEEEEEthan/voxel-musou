@@ -73,6 +73,13 @@ func sync(b,t:float)->void:
 				if c.warning>0:
 					_lane(b.boss.pos,c.charge_direction,t)
 		2:
+			if b.point in [2,4] and not c.fire_broken:
+				var post:Vector3=c.fire_post(b.point)
+				_standard(post,RED,t)
+				_ring(post,3.2,c._work/365,24,GOLD)
+				for j in 8:
+					var h:=1.9+1.2*sin(t*5.0+j)
+					_light(post+Vector3(sin(j)*1.0,h*0.5,cos(j)),Vector3(0.55,h,0.55),FIRE if j%2 else GOLD)
 			for i in range(c.terrain.opened,_terrain.doors.size()):
 				var door:AABB=_terrain.doors[i]
 				_port(door.get_center()-Vector3.UP*2)

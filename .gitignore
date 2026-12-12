@@ -1,4 +1,6 @@
 .godot/
+.export/
+__pycache__/
 *.avi
 *.mp4
 *.zip

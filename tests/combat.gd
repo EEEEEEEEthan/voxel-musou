@@ -10,6 +10,7 @@ func _ready() -> void:
 	_defense()
 	_crowds()
 	_flanks()
+	_fire_post()
 	_checkpoint()
 	_camera()
 	print("战斗测试完成，失败：",failures)
@@ -118,6 +119,27 @@ func _flanks():
 		var before:=b.boss.hp
 		b._incoming(null,20)
 		check(b.parries==1 and b.boss.hp==before,"弹开齐射不隔空伤将")
+
+func _fire_post():
+	for first in [true,false]:
+		var b:=Battle.new(2,2,1)
+		var c:=b.campaign
+		b.point=2
+		c._opened=1
+		c._rival(b)
+		if not first:
+			b.boss.hp=0
+			c.tick(b,0.01)
+			check(c.stockade and c.terrain.opened<2 and not c.won,"守将先倒，仍需解除侧翼火力")
+		b.player=c.fire_post(2)
+		c.strike(b,500,5)
+		check(c.fire_broken and c.volley==0,"摧毁火台停止齐射")
+		if first:
+			c.tick(b,2)
+			check(c.boss_active and c.volley==0,"先断箭，不能跳过守将")
+			b.boss.hp=0
+		c.tick(b,0.01)
+		check(c.terrain.opened==2 and b.point==3 and c.boss_name=="卞喜","双目标均完成才放行")
 
 func _checkpoint():
 	var b:=Battle.new(2,3,2,1)
