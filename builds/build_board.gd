@@ -9,11 +9,7 @@ const JADE:=Color("79ead1")
 const RED:=Color("ff9074")
 const TINTS:=[JADE,Color("a8caff"),RED]
 const HEROES:=["刘备","关羽","张飞"]
-const GLYPHS:=[
-	[".............","......++++...",".....++..++..",".........++..","..+++++++#...","............+","...+++++++++#",".++++++++++#.",".............","..++++++#....",".......++....","....+++#.....","............."],
-	[".............","......+......",".....+++.....","....++##+....","...++##.++...","...+##..#+...","..++#..++#+..",".++#..++##++.",".+#..++##.#+.","++..++##..#++","++++++#######",".............","............."],
-	["......+......","......++.....",".....++#+....",".....++#+....","..+.+#+##+...","..+++##.#+.+.",".+++#...#+++.",".++#..+..##+.",".++..+++.##+.",".++..++#..#+.","..++..+#.##..","...+++####...",".....###....."]
-]
+@export_file("*.svg") var crest_sheet:String
 @export var regular:Font
 @export var bold:Font
 @export var header:Rect2
@@ -25,6 +21,7 @@ const GLYPHS:=[
 @export var confirm:Rect2
 var hover:=KEY_NONE
 var _rules=load("res://builds/build.gd")
+var _crests:Texture2D
 var _hero:=1
 var _xp:=250
 var _draft:={"style":1,"ranks":[2,0,0,1,1,0]}
@@ -34,6 +31,12 @@ var _benefits:Array[String]
 var _costs:Array[String]
 var _tips:Array[String]
 func _ready()->void:
+	if OS.has_feature("editor"):
+		var image:=Image.new()
+		image.load_svg_from_string(FileAccess.get_file_as_string(crest_sheet))
+		_crests=ImageTexture.create_from_image(image)
+	else:
+		_crests=load(crest_sheet)
 	var wind=_rules.effects({"style":_rules.Style.WIND})
 	var stone=_rules.effects({"style":_rules.Style.STONE})
 	var fire=_rules.effects({"style":_rules.Style.FIRE})
@@ -142,12 +145,9 @@ func _draw_style(i:int,rect:Rect2)->void:
 	draw_rect(rect,Color(tint,1.0 if active or hover==KEY_1+i else 0.19),false,2 if active else 1)
 	if active:
 		draw_rect(Rect2(p,Vector2(5,rect.size.y)),tint)
-	for y in GLYPHS[i].size():
-		var line:String=GLYPHS[i][y]
-		for x in line.length():
-			if line[x]!=".":
-				var pixel:=p+Vector2(22+x*5,33+y*5)
-				draw_rect(Rect2(pixel,Vector2(5,5)),tint if line[x]=="+" else tint.darkened(0.35))
+	var tile:=_crests.get_height()
+	var region:=Rect2(tile*i,0,tile,tile)
+	draw_texture_rect_region(_crests,Rect2(p+Vector2(22,33),Vector2(65,65)),region,tint)
 	_text(_rules.STYLES[i+1],p+Vector2(105,39),25,tint,true)
 	if active:
 		_text("已装备",p+Vector2(183,38),16,tint,true)

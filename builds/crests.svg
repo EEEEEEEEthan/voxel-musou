@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="39" height="13" viewBox="0 0 39 13" fill="#fff">
+  <!-- 三枚纹章使用同一块像素网格，亮部随流派染色。 -->
+  <g id="wind">
+    <path d="M6 1h4v1h1v2h-1v1H2V4h7V2H7v1H5V2h1z M12 5h1v2h-1v1H1V7h2V6h9z M2 9h7v2H8v1H4v-1h3v-1H2z"/>
+    <path fill="#a6a6a6" d="M9 4h1v1H9z M12 6h1v1h-1z M11 7h1v1h-1z M8 9h1v1H8z M7 11h1v1H7z"/>
+  </g>
+  <g id="stone" transform="translate(13)">
+    <path d="M6 1h1v1h1v1h1v1h1v2h1v1h1v2h1v2H0V9h1V7h1V6h1V4h1V3h1V2h1z"/>
+    <path fill="#a6a6a6" d="M6 3h2v1h1v2h1v2h1v2h2v1H6v-1h1V9h1V8h1V7H8V6H7V5H6V4H5V3z M4 5h2v1H5v1H4v1H3v1H2v1H1V9h1V8h1V7h1z"/>
+    <path fill="#626262" d="M6 4h1v2h1v1H7v1H6v1H5v1H3V9h1V8h1V6h1z M10 7h1v1h1v2h-1V9h-1z"/>
+  </g>
+  <g id="fire" transform="translate(26)">
+    <path d="M6 0h1v1h1v1h1v2h1v2h1V5h1v5h-1v1h-1v1H8v1H5v-1H3v-1H2v-1H1V6h1V4h1v1h1V4h1V2h1z"/>
+    <path fill="#a6a6a6" d="M7 2h1v2h1v2h1v2h1v2h-1v1H9v1H8v1H6v-1H5v-1H4v-1H3V7h1V6h1V5h1V4h1z"/>
+    <path fill="#626262" d="M7 5h1v2h1v1h1v2H9v1H8v1H7v-1H6v-1H5v1H4V9H3V8h1V7h1V6h2z"/>
+    <path d="M6 7h1v1h1v2H7v1H6v-1H5V8h1z"/>
+  </g>
+</svg>
