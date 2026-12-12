@@ -41,4 +41,5 @@ renderer/rendering_method.mobile="gl_compatibility"
 [test]
 
 jobs=4
-ignore_warning_pattern=""
+; 云端软件渲染器不支持垂直同步，其他引擎警告仍属测试错误。
+ignore_warning_pattern="Could not set V-Sync mode, as changing V-Sync mode is not supported by the graphics driver[.]"

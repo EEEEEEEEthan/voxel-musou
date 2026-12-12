@@ -13,7 +13,8 @@ func _ready()->void:
 		_check_land(b,c)
 		_check_route(b,c,field)
 	field.free()
-	get_tree().quit()
+	await get_tree().process_frame
+	get_tree().current_scene.quit_game()
 func _check_land(b,c)->void:
 	var land=c.terrain
 	var highest:float=b.player.y

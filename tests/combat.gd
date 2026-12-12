@@ -14,7 +14,8 @@ func _ready() -> void:
 	_checkpoint()
 	_camera()
 	print("战斗测试完成，失败：",failures)
-	get_tree().quit(1 if failures else 0)
+	await get_tree().process_frame
+	get_tree().current_scene.quit_game(1 if failures else 0)
 
 func check(ok: bool, title: String):
 	if not ok:

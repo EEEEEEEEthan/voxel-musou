@@ -52,4 +52,5 @@ func _ready()->void:
 	actor.pose(0,0,"heavy",0.4,1)
 	assert(actor._trail.get_surface_count()==0)
 	actor.free()
-	get_tree().quit(0)
+	await get_tree().process_frame
+	get_tree().current_scene.quit_game()
