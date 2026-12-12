@@ -1,0 +1,27 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://builds/build_board.gd" id="1_board"]
+
+[sub_resource type="SystemFont" id="Font_regular"]
+font_names = PackedStringArray("Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", "WenQuanYi Micro Hei", "Droid Sans Fallback", "sans-serif")
+
+[sub_resource type="SystemFont" id="Font_bold"]
+font_names = PackedStringArray("Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", "WenQuanYi Micro Hei", "Droid Sans Fallback", "sans-serif")
+font_weight = 800
+
+[node name="BuildBoard" type="Control"]
+texture_filter = 1
+offset_right = 1280.0
+offset_bottom = 720.0
+mouse_filter = 2
+script = ExtResource("1_board")
+crest_sheet = "res://builds/crests.svg"
+regular = SubResource("Font_regular")
+bold = SubResource("Font_bold")
+header = Rect2(56, 30, 1168, 70)
+styles = Rect2(56, 164, 359, 426)
+training = Rect2(445, 164, 426, 426)
+report = Rect2(901, 164, 323, 426)
+reset = Rect2(700, 634, 132, 52)
+cancel = Rect2(844, 634, 144, 52)
+confirm = Rect2(1000, 634, 224, 52)
