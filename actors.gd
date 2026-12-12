@@ -1,4 +1,4 @@
-extends Node3D
+extends "res://hero_motion.gd"
 
 # 面朝 -Z；颜色直接烘进顶点，每个活动部件只有一个表面。根节点完全交给战场控制。
 const INK := 0x161526
@@ -13,11 +13,11 @@ const EDGE := 0xedffff
 const RED := 0xd92532
 const WINE := 0x791933
 const IVORY := 0xfff3ce
-const COAT := [0x2464bd, 0x098657, 0x35374a, 0xcd263d]
-const SHADE := [0x142e72, 0x093c37, 0x19192b, 0x670e2c]
-const TRIM := [0x46d7fa, 0x42dc87, 0xff7832, 0xff5336]
-const SKIN := [0xffbc79, 0xc95633, 0xc77849, 0xe18955]
-const ARMOR := [0xfff1cb, 0x225e4d, 0x32354a, 0xffb833]
+const COAT:=[0x2464bd,0x098657,0x35374a,0xcd263d,0x408cb8]
+const SHADE:=[0x142e72,0x093c37,0x19192b,0x670e2c,0x233971]
+const TRIM:=[0x46d7fa,0x42dc87,0xff7832,0xff5336,0x86faff]
+const SKIN:=[0xffbc79,0xc95633,0xc77849,0xe18955,0xffb788]
+const ARMOR:=[0xfff1cb,0x225e4d,0x32354a,0xffb833,0xe3f6ff]
 const SIDES := [-1, 1]
 
 class Bake:
@@ -64,17 +64,6 @@ class Bake:
 		out.surface_set_material(0, paint)
 		return out
 
-var _kind: int
-var _body: MeshInstance3D
-var _head: MeshInstance3D
-var _hair: MeshInstance3D
-var _cape: MeshInstance3D
-var _hem: MeshInstance3D
-var _arms: Array[MeshInstance3D] = []
-var _cuffs: Array[MeshInstance3D] = []
-var _legs: Array[MeshInstance3D] = []
-var _boots: Array[MeshInstance3D] = []
-var _weapons: Array[MeshInstance3D] = []
 static var _parts := {}
 static var _troops := {}
 
@@ -115,7 +104,8 @@ func build(kind: int) -> void:
 		_cuffs.append(_part(_body, "Glove" + str(s), _glove, s))
 		if kind == 0 or s == 1:
 			_weapons.append(_part(_body, "Blade" + str(s), _blade, s))
-	pose(0, 0, "idle", 0, 1)
+	_bind_motion()
+	pose(0,0,"idle",0,1)
 
 func _torso(a: Bake, _side: int) -> void:
 	var k := _kind
@@ -176,7 +166,7 @@ func _upper(a: Bake, s: int) -> void:
 		a.b(LIGHT, x+0.088*s, y+0.007, -0.242-j*0.012, 0.042, 0.04, 0.03)
 	a.b(GOLD, 0.258*s, 0.033, 0, 0.117, 0.186, 0.204)
 	a.b(TRIM[k] if k != 3 else RED, 0.326*s, 0.036, 0, 0.038, 0.104, 0.112)
-	if k >= 2:
+	if k in [2,3]:
 		for i in 3:
 			a.b(IVORY if k == 2 else LIGHT, 0.2*s, 0.164, (i-1)*0.151, 0.101, 0.225 if i == 1 else 0.154, 0.109, -s*0.54)
 
@@ -186,7 +176,7 @@ func _glove(a: Bake, s: int) -> void:
 	for y: float in [-0.066, -0.256]:
 		a.b(GOLD, 0, y, 0, 0.295, 0.045, 0.293)
 	a.b(COAT[_kind], 0.135*s, -0.155, 0, 0.04, 0.108, 0.159)
-	a.b(SKIN[_kind] if _kind < 3 else INK, 0, -0.382, 0, 0.232, 0.214, 0.24)
+	a.b(SKIN[_kind] if _kind!=3 else INK,0,-0.382,0,0.232,0.214,0.24)
 	a.b(HAIR, 0, -0.357, 0.045, 0.245, 0.115, 0.17)
 
 func _face(a: Bake, _side: int) -> void:
@@ -208,7 +198,7 @@ func _face(a: Bake, _side: int) -> void:
 		a.b(INK, s*0.133, 0.25, -0.339, 0.083, eye+0.012, 0.026)
 		a.b(EDGE if k != 3 else RED, s*0.119, 0.274, -0.355, 0.031, 0.029, 0.013)
 		a.b(INK, s*0.153, 0.333, -0.348, 0.244, 0.064 if k != 2 else 0.094, 0.055, s*0.31)
-		if k != 3:
+		if k<3:
 			a.b(HAIR, s*0.101, 0.124, -0.352, 0.151, 0.044 if k == 0 else 0.076, 0.064, -s*0.22)
 		if k in [1, 2]:
 			a.b(INK, s*0.248, 0.059, -0.3, 0.143, 0.246, 0.133)
@@ -259,6 +249,16 @@ func _face(a: Bake, _side: int) -> void:
 					a.b(GOLD, s*(0.351+i*0.026), 0.348-i*0.139, 0.064, 0.132, 0.109, 0.591)
 				a.b(GOLD, s*0.321, 0.586, -0.403, 0.136, 0.421, 0.135, -s*0.86)
 				a.b(LIGHT, s*0.481, 0.782, -0.404, 0.087, 0.244, 0.101, -s*0.329)
+		4:
+			a.b(ARMOR[k],0,0.527,0.028,0.766,0.225,0.723)
+			a.b(STEEL,0,0.654,0.03,0.52,0.105,0.544)
+			a.b(SHADE[k],0,0.431,0,0.788,0.059,0.75)
+			a.b(EDGE,0,0.499,-0.372,0.804,0.068,0.113)
+			a.b(GOLD,0,0.711,0.089,0.171,0.145,0.187)
+			for s:int in SIDES:
+				a.b(STEEL,s*0.368,0.25,0.067,0.096,0.369,0.448,s*0.09)
+				for j in 3:
+					a.b(EDGE if j!=1 else TRIM[k],s*(0.388+j*0.063),0.474+j*0.076,0.065+j*0.079,0.09,0.274,0.274,-s*0.46)
 	a.b(GOLD, 0, 0.516, -0.407, 0.169, 0.169, 0.081, PI/4)
 	a.b(JADE if k < 2 else RED, 0, 0.52, -0.456, 0.089, 0.089, 0.031, PI/4)
 	a.b(GOLD, 0, 0.518, 0.373, 0.18, 0.18, 0.089, PI/4)
@@ -287,20 +287,27 @@ func _silks(a: Bake, _side: int) -> void:
 					var x := s*(0.127 + p*0.444)
 					a.b(WINE, x, y, p*1.382, 0.122, 0.192, 0.166)
 					a.b(RED if j % 3 else 0xff5346, x, y+0.062, p*1.382, 0.135, 0.156, 0.159)
+		4:
+			for j in 14:
+				var f:=j/13.0
+				var lift:=f*(1.71-2.12*f)
+				a.b(RED,0,lift,f*1.22,0.152,0.236-f*0.092,0.157)
+				a.b(0xff7046,0,lift+0.08,f*1.22,0.16,0.07,0.159)
 
 # 逐行合并像素绣纹；每件披风各有一种背章：飞翼、盘龙、虎面、烈日。
 const CRESTS := [
 	["#.....#.....#", "##...#+#...##", ".###..#..###.", "#..##.+.##..#", ".##.#####.##.", "...###+###...", ".##..#+#..##.", "...##.#.##...", ".....#+#.....", "......#......"],
 	["...#...#..#..", "....#######..", "...###.+##...", "..##..###.##.", ".##........#.", ".##.####..##.", "..###..####..", "....####..##.", "..##....###..", ".....###....."],
 	["##....#....##", ".###..#..###.", ".#..#####..#.", ".##...#...##.", "..##+.#.+##..", ".#..##.##..#.", "..##..#..##..", "...#.#.#.#...", "...#..#..#...", "....#...#...."],
-	["......#......", "..#...#...#..", "...#.###.#...", "....##+##....", ".#.##+++##.#.", "....##+##....", "...#.###.#...", "..#...#...#..", ".....#.#.....", "......#......"]
+	["......#......", "..#...#...#..", "...#.###.#...", "....##+##....", ".#.##+++##.#.", "....##+##....", "...#.###.#...", "..#...#...#..", ".....#.#.....", "......#......"],
+	["......#......","......#......",".....#+#.....","#....#+#....#",".##.##+##.##.","..##.#+#.##..","....#####....","....##+##....","...#..#..#...","......#......"]
 ]
 
 func _mantle(a: Bake, lower: int) -> void:
 	var k := _kind
-	var base: int = [IVORY, COAT[1], 0x292636, 0xb01432][k]
-	var fold: int = [0xe4ba73, 0x066043, INK, WINE][k]
-	var ink: int = [COAT[0], LIGHT, 0xff9237, GOLD][k]
+	var base:int=[IVORY,COAT[1],0x292636,0xb01432,EDGE][k]
+	var fold:int=[0xe4ba73,0x066043,INK,WINE,STEEL][k]
+	var ink:int=[COAT[0],LIGHT,0xff9237,GOLD,SHADE[k]][k]
 	var w := 1.096 + 0.12*lower
 	a.b(base, 0, -0.285, 0, w, 0.58, 0.092)
 	for s: int in SIDES:
@@ -394,6 +401,16 @@ func _blade(a: Bake, s: int) -> void:
 					a.b(WINE, x-i*0.034, 1.463+0.12*j, 0, w-0.059, 0.122, 0.105)
 			a.b(GOLD, 0, 1.646, 0, 0.248, 0.248, 0.161, PI/4)
 			a.b(RED, 0, 1.646, 0, 0.141, 0.141, 0.187, PI/4)
+		4:
+			for j in 10:
+				var w:=0.064+0.215*(1.0-j*0.1)
+				a.b(EDGE,0,1.58+j*0.115,0,w,0.117,0.091)
+				a.b(COAT[k],0,1.58+j*0.115,0,w*0.34,0.118,0.104)
+			for i:int in SIDES:
+				a.b(TRIM[k],i*0.138,1.654,0,0.099,0.35,0.117,-i*0.44)
+				a.b(RED,i*0.116,1.23,0,0.145,0.475,0.13,i*0.362)
+				a.b(WINE,i*0.224,1.028,0,0.087,0.218,0.084,i*0.718)
+			a.b(GOLD,0,1.486,0,0.224,0.224,0.214,PI/4)
 
 # 每类每档只生成一次，包含坐骑在内均可直接作为 MultiMesh 的原型。
 static func troop(kind: int, far: bool) -> Mesh:
@@ -491,132 +508,3 @@ static func _mount(a: Bake) -> void:
 		for f: int in SIDES:
 			a.b(HIDE, s*0.23, 0.412, f*0.58+s*0.097, 0.178, 0.582, 0.217)
 			a.b(INK, s*0.23, 0.091, f*0.58+s*0.097, 0.193, 0.182, 0.244)
-
-# 以握点驱动手臂，肘向外折；腿则反求髋到膝的方向，避免扭腰时脚跟一起转。
-func _arm(i: int, hand: Vector3) -> void:
-	var s := i*2-1
-	var shoulder := Vector3(s*0.479, 0.637, 0)
-	var reach := hand - shoulder
-	var pole := Vector3(s*0.81, -0.7, 0.64).slide(reach.normalized()).normalized()
-	var elbow := shoulder + reach*0.5 + pole*sqrt(maxf(0.006, 0.158-reach.length_squared()*0.25))
-	for j in 2:
-		var joint := _arms[i] if j == 0 else _cuffs[i]
-		var start := shoulder if j == 0 else elbow
-		var d := (elbow if j == 0 else hand) - start
-		var basis_arm := Basis(Quaternion(Vector3.DOWN, d.normalized()))
-		basis_arm.y *= d.length()/0.382
-		joint.transform = Transform3D(basis_arm, start)
-
-func _weapon(i: int, grip: Vector3, direction: Vector3) -> void:
-	var y := direction.normalized()
-	var x := y.cross(Vector3(0.04, -0.4, 1)).normalized()
-	_weapons[i].transform = Transform3D(Basis(x, y, x.cross(y)), grip)
-	if _kind == 0:
-		_arm(i, grip)
-	else:
-		_arm(0, grip - y*0.375)
-		_arm(1, grip + y*0.375)
-
-func pose(t: float, run: float, action: String, progress: float, combo: int) -> void:
-	var p := clampf(progress, 0, 1)
-	var heavy := action == "heavy"
-	var special := action == "musou"
-	var attack := action == "light" or heavy or special
-	var guard := 1.0 if action == "guard" else 0.0
-	var hit := sin(p*PI) if action == "hit" else 0.0
-	var dodge := sin(p*PI) if action == "dodge" else 0.0
-	var dead := smoothstep(0.0, 0.86, p) if action == "dead" else 0.0
-	var weight := smoothstep(0.0, 0.21, p)*(1.0-smoothstep(0.612, 1.0, p)) if attack else 0.0
-	# 0.4 恰好穿过正前方。预摆、斩击和回收分开计时，重击先挑高再劈下。
-	var sweep := smoothstep(0.175, 0.625, p)*2.0-1.0
-	var strike := weight * (1.0-absf(sweep))
-	var side := -1 if combo % 2 == 0 else 1
-	var spin := special or (action == "light" and combo == 4)
-	var turn := TAU*smoothstep(0.4, 0.96, p) if spin else 0.0
-	if special:
-		turn += TAU*smoothstep(0.0, 0.4, p)
-	var pace := clampf(run, 0, 1)*(1-weight)*(1-dodge)*(1-dead)
-	var step := t*14.0
-	var stride := sin(step)*pace
-	var breath := sin(t*3.6)*(1-dead)
-	var size := 1.22 if _kind == 3 else 0.974
-	var rise := sin(p*PI)*weight*(0.41 if special else 0.0)
-	var dip := 0.17*guard+0.264*dodge+0.091*strike+0.416*dead
-	var height := 0.763 + 0.013*breath + absf(stride)*0.084 + rise - dip
-	var yaw := 0.214*stride + 0.119 + turn - 0.34*guard
-	# 长兵器靠转胯带动横扫，双手始终分处躯干两侧，不反向交叉。
-	if _kind == 0:
-		yaw += side*weight*sweep*0.816
-	else:
-		var amplitude := 0.254 if heavy or combo == 3 else 0.986
-		yaw += weight*(0.41 + side*sweep*amplitude)
-	var lean := -pace*0.238 - strike*0.231 - dodge*0.896 + hit*0.487 + dead*1.51
-	if heavy:
-		lean -= weight*sweep*0.215
-	var rot := Basis.from_euler(Vector3(lean, yaw, -0.043*stride+0.195*hit+0.247*dodge))
-	var bulk := 1.108 if _kind == 2 else 1.0
-	_body.transform = Transform3D(rot*Basis.from_scale(Vector3(bulk, 1, 1)*size), Vector3(0, height, 0.489*dead)*size)
-	_head.rotation = Vector3(-lean*(0.48-0.36*dead)-0.047+breath*0.023, (turn-yaw)*0.62, 0.038*stride)
-	var wind := 0.55*pace + 0.719*dodge + 0.42*weight
-	var ripple := sin(t*5.6)*0.046 + sin(step-0.7)*0.052*pace
-	_cape.rotation = Vector3((-0.271-wind+ripple-lean*0.44)*(1-dead), -sweep*weight*0.271, stride*0.052)
-	_hem.rotation = Vector3((-0.129+sin(t*5.6-1.4)*0.113+stride*0.111)*(1-dead), 0, 0.095*weight*sweep)
-	match _kind:
-		0:
-			_hair.position = Vector3(0, 0.471, 0.391)
-			_hair.rotation = Vector3(-0.423-wind+ripple, 0, -0.122*stride)
-		1, 2:
-			_hair.position = Vector3(0, 0.042, -0.342)
-			_hair.rotation = Vector3(0.294+ripple-wind*0.213, 0, 0.087*stride-0.353*weight*sweep)
-		3:
-			_hair.position = Vector3(0, 0.713, 0.068)
-			_hair.rotation = Vector3(ripple+0.088*weight, -0.211*stride, 0.074*breath)
-
-	for i in 2:
-		var s := i*2-1
-		var hip := Vector3(0.201*s, 0, 0)
-		var knee := Vector3((0.242+0.121*guard)*s, 0.387+maxf(0, cos(step)*s)*pace*0.238+rise, s*(0.093+0.26*pace*sin(step)+0.204*strike)-0.036)
-		knee.z += dead*0.018
-		knee = knee.rotated(Vector3.UP, turn+0.36*weight*side*sweep)
-		knee = rot.transposed() * (knee - _body.position/size)
-		var thigh := Basis(Quaternion(Vector3.DOWN, (knee-hip).normalized()))
-		thigh.y *= (knee-hip).length()/0.39
-		_legs[i].transform = Transform3D(thigh, hip)
-		var boot := Basis.from_euler(Vector3(-maxf(0, cos(step)*s)*pace*0.884+dead*1.36, turn-s*0.181, 0))
-		_boots[i].transform = Transform3D(rot.transposed()*boot, knee)
-		if _kind == 0:
-			var hand := Vector3(s*0.626, 0.143+0.064*s+0.026*breath, -0.422-s*stride*0.25)
-			var dir := Vector3(s*0.908, 0.715+s*0.319+0.04*breath, -0.807+pace*1.93+dodge*2.81)
-			if guard > 0:
-				hand = Vector3(s*0.446, 0.417, -0.59+s*0.073)
-				dir = Vector3(-s, 1.04, -0.092)
-			elif attack:
-				var arc := -side*sweep*(1.49 if not heavy else 0.442)
-				var lift := -sweep*(1.262 if heavy else 0.417*side*s)
-				var aim := Vector3(sin(arc)+s*0.135, lift+0.062, -cos(arc))
-				if spin:
-					aim = Vector3(s, 0.216*s, -0.21).lerp(aim, strike)
-				elif not heavy and s == side and combo != 3:
-					aim = Vector3(s*1.12, 0.231, 0.451)
-				dir = dir.lerp(aim, weight)
-				hand = hand.lerp(Vector3(s*0.414, 0.511, -0.196)+aim.normalized()*0.537, weight)
-			_weapon(i, hand, dir)
-	if _kind != 0:
-		var hand := Vector3(-0.035, 0.357+breath*0.026, -0.554)
-		var tilt := 0.371 if _kind == 2 else 0.542
-		var dir := Vector3(1, tilt+stride*0.193, -0.239-pace*0.38)
-		if guard > 0:
-			hand.y = 0.589
-			dir = Vector3(1, 0.223, 0.032)
-		elif attack:
-			var arc := 0.754 + sweep*sweep*0.471 - sweep*side*0.257
-			var lift := -sweep*0.193
-			if heavy:
-				arc = 0.754
-				lift = -sweep*(1.867 if sweep < 0 else 0.207)
-			elif combo == 3:
-				arc = 0.754
-			var offset := -0.294*cos(arc)
-			hand = hand.lerp(Vector3(offset, 0.39+0.293*lift, -0.474-0.098*strike), weight)
-			dir = dir.lerp(Vector3(sin(arc), lift+0.157, -cos(arc)), weight)
-		_weapon(0, hand, dir)
