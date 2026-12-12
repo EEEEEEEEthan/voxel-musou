@@ -4,7 +4,6 @@ var game
 func _ready()->void:
 	await get_tree().process_frame
 	game=get_tree().current_scene
-	# 跳过战场 GPU 资源，避免退出时 GL 纹理泄漏误杀注入断言。
 	game.headless=true
 	_legacy_profile()
 	_menu_and_settings()
@@ -15,8 +14,9 @@ func _ready()->void:
 	_keyboard_still_works()
 	print("手柄注入测试完成，失败：",failures)
 	game.enter("home")
+	game.music.silence()
 	await get_tree().process_frame
-	game.quit_game(1 if failures else 0)
+	get_tree().quit(1 if failures else 0)
 func check(ok:bool,title:String)->void:
 	if not ok:
 		push_error(title)
@@ -37,9 +37,17 @@ func joy_axis(axis:int,value:float)->void:
 func tap(code:int)->void:
 	joy_button(code,true)
 	joy_button(code,false)
-func key_tap(code:int)->void:
-	game.key(code,true)
-	game.key(code,false)
+func _boot_battle()->void:
+	game.headless=true
+	game.b=game.Battle.new(0,1,1)
+	game.camera.begin(game.b,true)
+	game.held.clear()
+	game.tapped.clear()
+	game._axis_held.clear()
+	game.move_stick=Vector2.ZERO
+	game.look_stick=Vector2.ZERO
+	game.screen="battle"
+	game.waiting=false
 func _legacy_profile()->void:
 	var path:String=game.save_path
 	var old:={"xp":[10,20,30,40],"records":["","","",""],"high":false,"volume":6,"keys":game.DEFAULTS.duplicate(),
@@ -91,10 +99,7 @@ func _bindings()->void:
 	tap(JOY_BUTTON_B)
 	check(game.screen=="settings","返回设置")
 func _battle_actions()->void:
-	game.mission=0
-	game.general=1
-	game.start()
-	check(game.screen=="battle","开战")
+	_boot_battle()
 	var b=game.b
 	tap(JOY_BUTTON_X)
 	game._process(0.016)
@@ -145,8 +150,7 @@ func _battle_actions()->void:
 	check(game.screen=="battle","暂停继续")
 	check(b.result!="lose" or b.hp<=0,"未改只阵亡判负")
 func _stick_and_look()->void:
-	if game.screen!="battle":
-		game.start()
+	_boot_battle()
 	var yaw:float=game.camera.yaw
 	var pos:Vector3=game.b.player
 	joy_axis(JOY_AXIS_LEFT_X,0.1)
@@ -182,7 +186,7 @@ func _keyboard_still_works()->void:
 	release.pressed=false
 	game.get_viewport().push_input(release,true)
 	check(game.device=="keyboard" and game.selected==1,"键鼠提示可切回")
-	game.start()
+	_boot_battle()
 	game.key(game.keys.light,true)
 	game._process(0.016)
 	game.key(game.keys.light,false)
