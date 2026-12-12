@@ -14,6 +14,9 @@ func _ready() -> void:
 	_checkpoint()
 	_camera()
 	_epilogue()
+	_melee()
+	_boss_arts()
+	_difficulty()
 	print("战斗测试完成，失败：",failures)
 	await get_tree().process_frame
 	get_tree().current_scene.quit_game(1 if failures else 0)
@@ -238,3 +241,99 @@ func _epilogue():
 	print("雪坡环绕最大转角 %.2f 度，脚部视线最小余量 %.2f 米"%[max_turn,min_clearance])
 	army.free()
 	camera.free()
+
+func _melee():
+	var b:=Battle.new(0,1,1,0,1)
+	b.player=Vector3(40,0,40)
+	var foe_i:=1
+	while foe_i<b.ENEMIES and b.units[foe_i].kind!=0:
+		foe_i+=1
+	var foe:=b.units[foe_i]
+	var ally:=b.units[b.ENEMIES]
+	foe.pos=Vector3(0,0,0)
+	ally.pos=Vector3(1.2,0,0)
+	foe.hp=40
+	ally.hp=40
+	foe.wait=0
+	ally.wait=0
+	foe.target=b.ENEMIES
+	ally.target=foe_i
+	foe.face=(ally.pos-foe.pos).normalized()
+	ally.face=-foe.face
+	var foe_hp:=foe.hp
+	var ally_hp:=ally.hp
+	b._windup(foe,foe_i,ally.pos)
+	b._release(foe,foe_i,ally)
+	b._windup(ally,b.ENEMIES,foe.pos)
+	b._release(ally,b.ENEMIES,foe)
+	check(ally.hp<ally_hp and foe.hp<foe_hp,"小兵对砍互相扣血")
+	var aimed:=b._target(foe_i,foe)
+	check(aimed==b.ENEMIES,"敌军可锁定近身友军")
+	var pool:=foe.hp+ally.hp
+	for n in 120:
+		b._army(1.0/30.0)
+	check(foe.hp+ally.hp<pool or foe.hp<=0 or ally.hp<=0,"对砍持续交战")
+	check(foe.target==b.ENEMIES or ally.target==foe_i,"对砍保持互锁")
+
+func _boss_arts():
+	var b:=Battle.new(0,1,1,0,1)
+	b.campaign._boss(b,"试演",Vector3(0,0,-8),1200)
+	b.player=b.boss.pos+Vector3(0,0,4)
+	var names:={}
+	for step in 6:
+		b.boss.sequence=step
+		b.phase=mini(step,2)
+		b.boss.wait=0
+		b.boss.stun=0
+		b.boss.wind=0
+		b.boss.dash=0
+		b.boss.recovery=0
+		b.boss.followup=false
+		b._windup(b.boss,0,b.player)
+		check(b.boss.wind>b.PARRY_WINDOW and b.boss.telegraph>=b.boss.wind*0.99,"Boss招式有可读前摇")
+		names[b.boss.title()]=true
+		var style:=b.boss.style
+		b._release(b.boss,b.ENEMIES+b.ALLIES,null)
+		if style==1:
+			check(b.boss.dash>0,"冲锋进入突进")
+		elif style==3:
+			check(b.boss.launch>0 and b.boss.dash>0,"跃击离地突进")
+		elif style in [2,4]:
+			check(b.shake>0 or b.pulse>0,"旋风/气浪触发镜头冲击")
+		elif style==5:
+			check(b.boss.followup and b.boss.wind>0,"回马连斩接段")
+	check(names.size()>=4,"Boss招式名多样")
+	b.phase=0
+	b._phase_seen=0
+	b.campaign.boss_active=true
+	b.boss.hp=b.enemy_hp*0.5
+	b.campaign.tick(b,0.02)
+	b.advance(0.02,Vector3.ZERO,{},{})
+	check(b.phase>=1 and b.notice!="","阶段转换有提示")
+	b.hp=10
+	b.friends=0
+	b.routed=true
+	b.camp_lost=true
+	b.campaign.won=false
+	b.advance(0.02,Vector3.ZERO,{},{})
+	check(b.result=="","友军溃败与据点丢失不判负")
+	b.hp=0
+	b.advance(0.02,Vector3.ZERO,{},{})
+	check(b.result=="lose","仅玩家死亡判负")
+
+func _difficulty():
+	var easy:=Battle.new(0,0,1,0,0)
+	var normal:=Battle.new(0,0,1,0,1)
+	var hard:=Battle.new(0,0,1,0,2)
+	var musou:=Battle.new(0,0,1,0,3)
+	check(easy.units[0].hp<normal.units[0].hp and normal.units[0].hp<hard.units[0].hp,"难度抬升敌军气血")
+	check(normal.enemy_force(normal.units[0])>easy.enemy_force(easy.units[0]),"普通伤害高于简单")
+	check(musou.enemy_force(musou.units[3])>hard.enemy_force(hard.units[3]),"无双精英更凶")
+	check(int(normal._diff.threat)>int(easy._diff.threat),"普通威胁上限更高")
+	easy.campaign._boss(easy,"华雄",Vector3.ZERO,2080)
+	normal.campaign._boss(normal,"华雄",Vector3.ZERO,2080)
+	check(normal.boss.hp>easy.boss.hp and is_equal_approx(normal.boss.hp,2080*normal.enemy_scale()),"Boss气血随难度缩放")
+	var snap:=normal.snapshot()
+	var copy:=Battle.new(0,0,1,0,0)
+	copy.restore(snap)
+	check(copy.difficulty==1 and copy._diff.hp==normal._diff.hp,"难度写入快照")

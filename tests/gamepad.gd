@@ -90,9 +90,10 @@ func _menu_and_settings()->void:
 	tap(JOY_BUTTON_START)
 	check(game.screen=="home","Start 从设置返回")
 func _bindings()->void:
-	game.enter("settings",3)
+	game.enter("settings",4)
 	tap(JOY_BUTTON_A)
 	check(game.screen=="bindings","键位设置")
+	check(int(game.data.get("difficulty",1))>=0,"难度选项可读")
 	game.choose(4)
 	tap(JOY_BUTTON_A)
 	check(game.waiting,"等待重绑")
