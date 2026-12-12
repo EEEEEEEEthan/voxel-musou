@@ -16,6 +16,14 @@ var font := SystemFont.new()
 var bold := SystemFont.new()
 var game
 var fade := GradientTexture2D.new()
+var transition: ImageTexture
+var transition_time := 0.0
+
+func dissolve():
+	var image := get_viewport().get_texture().get_image()
+	if image and not image.is_empty():
+		transition = ImageTexture.create_from_image(image)
+		transition_time = game.clock
 
 func _ready():
 	size = Vector2(1280,720)
@@ -190,7 +198,7 @@ func _target(p: Vector3, caption: String, locked: bool):
 	var where: Vector2 = cam.unproject_position(p)
 	if cam.is_position_behind(p):
 		where.x = 70 if where.x > 640 else 1210
-	where.y = clampf(where.y,87,524)
+	where.y = clampf(where.y,128,524)
 	where.x = clampf(where.x,87,1189)
 	if locked:
 		draw_arc(where,16,0,TAU,24,WHITE,2,true)
@@ -211,7 +219,9 @@ func _hud():
 		draw_rect(Rect2(0,0,1280,h),INK)
 		draw_rect(Rect2(0,720-h,1280,h),INK)
 		if b.blast > 0.31:
-			mid(["双 龙 破","青 龙 啸","裂 地 吼"][b.hero],640,137,34,GOLD,6)
+			panel(35,181,196,62,PLATE)
+			panel(35,181,7,62,GOLD,3)
+			mid(["双 龙 破","青 龙 啸","裂 地 吼"][b.hero],133,224,32,GOLD)
 	panel(33,44,305,68,PLATE)
 	panel(35,44,7,68,RED,3)
 	text(g.MISSIONS[mode],60,71,21,GOLD,true)
@@ -227,16 +237,17 @@ func _hud():
 	text("友军  %d / 96    ·    %s"%[b.friends,friend_state],49,139,17,WHITE,true,4)
 	if mode == 0:
 		bar(51,108,270,9,b.gate/b.GATE_HP if b.point == 2 else b.towers[b.point]/b.TOWER_HP,GOLD)
-	if b.boss.hp > 0 and (mode == 1 or b.player.distance_to(b.boss.pos) < 19):
+	if mode == 1 or (b.boss.hp > 0 and b.player.distance_to(b.boss.pos) < 19):
 		mid("敌 将    /    玄 甲 督 军",640,59,18,WHITE,5)
 		bar(460,69,360,13,b.boss.hp/b.enemy_hp,Color("ed4739"))
 	var goal: Vector3 = b.goal()
-	_target(goal + Vector3.UP*(3.6 if mode == 1 else 6.8),"%d m"%ceili(goal.distance_to(b.player)),false)
+	if goal.distance_to(b.player) > 6:
+		_target(goal + Vector3.UP*(3.6 if mode == 1 else 6.8),"%d m"%ceili(goal.distance_to(b.player)),false)
 	if b.lock >= 0:
 		_target(b.units[b.lock].pos+Vector3.UP*1.65,"",true)
 	_radar()
 	if b.notice_time > 0:
-		mid(b.notice,640,182,22,GOLD,5)
+		mid(b.notice,640,558,22,GOLD,5)
 	if b.hits > 1 and b._hits_time > 0:
 		text("%d"%b.hits,53,338,48,GOLD,true,6)
 		text("连  击",59,366,20,WHITE,true,5)
@@ -259,11 +270,23 @@ func _hud():
 func _draw():
 	if not game or not game.b:
 		return
+	modulate.a = 1.0
 	if game.screen == "battle":
 		_hud()
+		if transition:
+			var k := smoothstep(0.0,0.38,game.clock-transition_time)
+			draw_texture_rect(transition,Rect2(0,0,1280,720),false,Color(Color.WHITE,1-k))
+			if k == 1:
+				transition = null
 	elif game.screen != "end":
+		if game.screen in ["win","lose"]:
+			modulate.a = smoothstep(2.26,2.56,game.finale)
 		_menu()
+	elif game.finale < 0.25:
+		modulate.a = 1-smoothstep(0,0.25,game.finale)
+		_hud()
 	else:
+		modulate.a = smoothstep(0.25,0.49,game.finale)*(1-smoothstep(2.03,2.28,game.finale))
 		var h := 49.0*sin(PI*clampf(game.finale/2.28,0,1))
 		draw_rect(Rect2(0,0,1280,h),INK)
 		draw_rect(Rect2(0,720-h,1280,h),INK)

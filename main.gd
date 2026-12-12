@@ -152,6 +152,8 @@ func enter(mode: String, cursor := 0):
 		checkpoint()
 
 func start(resume := false):
+	if not headless:
+		ui.dissolve()
 	if resume:
 		mission = data.last
 		general = data.general

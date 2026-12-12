@@ -11,6 +11,8 @@ var paused_at := 0.0
 var failures := 0
 var cast := 0
 var max_visible := 0
+var last_forward := Vector3.ZERO
+var peak_turn := 0.0
 
 func check(ok: bool, caption: String):
 	if not ok:
@@ -85,6 +87,11 @@ func drive(g):
 	var b = g.b
 	if g.army:
 		max_visible = maxi(max_visible,g.army.visible_soldiers)
+	if not full and state in ["battle","end","win"]:
+		var forward: Vector3 = -g.camera.basis.z
+		if not last_forward.is_zero_approx():
+			peak_turn = maxf(peak_turn,rad_to_deg(forward.angle_to(last_forward)))
+		last_forward = forward
 	match state:
 		"home":
 			if full and fight == 1:
@@ -117,6 +124,7 @@ func drive(g):
 					if u.kind != 5 and g.camera.is_position_in_frustum(u.pos+Vector3.UP):
 						in_view += 1
 				check(in_view >= 1000,"开场视锥内士兵 %d 名"%in_view)
+			if step == 15 and not full and g.army:
 				g.get_viewport().get_texture().get_image().save_png("user://battle.png")
 			if full and fight == 0 and step == 69:
 				paused_at = b.elapsed
@@ -157,8 +165,9 @@ func drive(g):
 				if step == 28 and g.army:
 					g.get_viewport().get_texture().get_image().save_png("user://victory.png")
 				if step == 65:
+					check(peak_turn < 15,"战斗至结算最大单帧转角 %.2f 度"%peak_turn)
 					print("预告结束: ",frame," 帧，最大提交士兵数 ",max_visible,"，无双 ",cast)
-					g.quit_game()
+					g.quit_game(1 if failures else 0)
 				return
 			check(g.data.records[round_id] != "" and g.level(round_id) >= 2,"目标达成、结算和升级 "+str(round_id))
 			round_id += 1
