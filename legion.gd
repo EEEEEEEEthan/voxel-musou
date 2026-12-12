@@ -153,10 +153,12 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 		enemy.pose(t,0,"heavy" if boss.style in [1,2] else "light",clampf(phase,0,1),boss.style+1)
 	else:
 		enemy.pose(t,1 if boss.moving else 0,"idle",0,1)
-	var shadows := 1
-	_actor_shadow(b.player,0,1.6)
+	var shadows := 0
+	if b.result != "win":
+		_actor_shadow(b.player,shadows,1.6)
+		shadows += 1
 	if enemy.visible:
-		_actor_shadow(boss.pos if boss.hp>0 else enemy._body.global_position,1,1.9)
+		_actor_shadow(boss.pos if boss.hp>0 else enemy._body.global_position,shadows,1.9)
 		shadows += 1
 	var count := PackedInt32Array()
 	count.resize(models.size())
@@ -242,6 +244,23 @@ func _strip(at: Vector3, radius: float, width: float, color: Color, angle := 0.0
 		prev = p
 		inner = q
 
+# 近景投影逐点沿坡铺开，取代跨在雪脊上的水平选中圈与方形阴影。
+func _contact_shadow(center: Vector3, radius: Vector2, strength: float):
+	var land = sim.campaign.terrain
+	center.y = land.height(center)+0.012
+	var prev: Vector3
+	for i in 25:
+		var t := TAU*i/24
+		var p := center+Vector3(cos(t)*radius.x,0,sin(t)*radius.y)
+		p.y = land.height(p)+0.012
+		if i:
+			streak.surface_set_color(Color(0.028,0.042,0.09,strength))
+			streak.surface_add_vertex(center)
+			streak.surface_set_color(Color(0.028,0.042,0.09,0))
+			streak.surface_add_vertex(prev)
+			streak.surface_add_vertex(p)
+		prev = p
+
 func _draw_fx(dt: float, menu: bool):
 	var j := 0
 	for i in range(shards.size()-1,-1,-1):
@@ -267,7 +286,12 @@ func _draw_fx(dt: float, menu: bool):
 	if menu:
 		return
 	streak.surface_begin(Mesh.PRIMITIVE_TRIANGLES,streak_mat)
-	_strip(sim.player + Vector3.UP * 0.07,0.73,0.048,Color(SUN,0.68))
+	if sim.result == "win":
+		_contact_shadow(sim.player,Vector2(1.13,1.08),0.48)
+		for boot: MeshInstance3D in hero._boots:
+			_contact_shadow(boot.to_global(Vector3(0,-0.387,-0.077)),Vector2(0.45,0.45),0.95)
+	else:
+		_strip(sim.player + Vector3.UP * 0.07,0.73,0.048,Color(SUN,0.68))
 	if sim.result == "":
 		for u in sim.threats:
 			if u.wind <= 0:

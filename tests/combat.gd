@@ -202,6 +202,11 @@ func _epilogue():
 				min_clearance=minf(min_clearance,p.y-land.height(p))
 		if frame in [1,6,12,14,15,26,32,39,70]:
 			army.draw_army(t,1.0/30,camera,false,t)
+			if frame==70 and DisplayServer.get_name()!="headless":
+				var shade:PackedVector3Array=army.streak.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+				check(not shade.is_empty(),"结算保留足下接触投影")
+				for vertex in shade:
+					check(absf(vertex.y-land.height(vertex)-0.012)<0.001,"结算投影沿地形铺开")
 			for boot:MeshInstance3D in army.hero._boots:
 				var sole:=INF
 				for v:Vector3 in boot.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
