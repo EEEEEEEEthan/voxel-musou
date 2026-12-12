@@ -1,3 +1,4 @@
+@tool
 class_name CampaignBuild
 extends RefCounted
 enum Style{NONE,WIND,STONE,FIRE}
@@ -44,13 +45,13 @@ static func summary(data:Dictionary,hero:int)->String:
 static func effects(row:Dictionary)->Modifiers:
 	return Modifiers.new(sanitize(row,MAX_POINTS))
 static func apply(battle,data:Dictionary)->void:
-	var next:=effects(loadout_for(data,battle.hero))
+	var next:=Modifiers.new(loadout_for(data,battle.hero))
 	battle.max_hp+=next.vitality-battle.build.vitality
 	battle.hp=battle.max_hp
 	battle.rage=clampf(battle.rage+next.initial_rage-battle.build.initial_rage,0,100)
 	battle.build=next
 static func restore(battle,snapshot:Dictionary)->void:
-	var next:=effects(sanitize(snapshot.get("build"),budget((battle.level-1)*XP_STEP)))
+	var next:=Modifiers.new(sanitize(snapshot.get("build"),budget((battle.level-1)*XP_STEP)))
 	battle.max_hp+=next.vitality-battle.build.vitality
 	battle.hp=minf(battle.hp,battle.max_hp)
 	battle.build=next
