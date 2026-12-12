@@ -137,13 +137,17 @@ func drive(g):
 				press(g,KEY_ENTER)
 		"build":
 			if step == 1:
+				g.panel.key(KEY_2)
+				g.panel.key(KEY_RIGHT)
+				g.panel.key(KEY_DOWN)
+				g.panel.key(KEY_RIGHT)
+				g.panel.key(KEY_DOWN)
 				g.panel.key(KEY_RIGHT)
 			if step == 24 and not full and g.army:
 				g.get_viewport().get_texture().get_image().save_png("user://build.png")
-			if step >= (2 if full else 48):
+			if step == (2 if full else 48):
 				g.panel.key(KEY_ENTER)
-				if step > 58:
-					g.panel.key(KEY_ESCAPE)
+				check(g.screen=="hero" and g.data.builds[g.general].style==2 and g.b.max_hp>g.Battle.new(g.mission,g.general,g.level(g.general)).max_hp,"战前构筑保存并生效")
 		"pause":
 			if step == 4:
 				check(is_equal_approx(paused_at,b.elapsed),"暂停冻结")

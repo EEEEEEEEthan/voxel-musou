@@ -8,7 +8,7 @@ const INK:=Color("101721")
 const JADE:=Color("79ead1")
 const RED:=Color("ff9074")
 const TINTS:=[JADE,Color("a8caff"),RED]
-const HEROES:=["刘备","关羽","张飞"]
+const HEROES:=["刘备","关羽","张飞","赵云"]
 @export_file("*.svg") var crest_sheet:String
 @export var regular:Font
 @export var bold:Font
