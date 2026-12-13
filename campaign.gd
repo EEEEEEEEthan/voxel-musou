@@ -1,5 +1,5 @@
 extends RefCounted
-const LOOKOUT:=[90,99,108,117,126]
+const LOOKOUT:=[84,85,86,87,88]
 const ROCK_DELAY:=1.35
 const ROCK_TRAVEL:=2.2
 const COLUMN:=["孔秀","孟坦","韩福","卞喜","王植","秦琪"]
@@ -14,13 +14,13 @@ const SALUTES:=[
 	"秦琪：渡船在此，你敢从我面前过河？"
 ]
 const RAIDS:=[
-	[Vector2(-22,-21),-23,"寻回左军牙旗","简雍：坡下有面倒旗，或有夫人的消息。"],
-	[Vector2(21,-33),23,"重击东岭烽车","斥候：敌人靠烽火合围，先断了那团火！"],
-	[Vector2(0,-47),0,"夺回中军鼓","军士：鼓声一响，走散的弟兄就知道往哪去。"],
-	[Vector2(-23,-46),-23,"夺青釭剑","夏侯恩：识得丞相的青釭剑么？"],
-	[Vector2(23,-59),23,"井旁寻阿斗","糜夫人：孩子交给将军了，莫再回头！"],
-	[Vector2(-2,-63),0,"重击曹军大纛","赵云：斩了中军大纛，乱其号令！"],
-	[Vector2(23,-38),23,"击退追将","张飞：子龙，桥头交给我，你去断他追兵！"]
+	[Vector2(-43,-34),-46,"寻回左军牙旗","简雍：坡下有面倒旗，或有夫人的消息。"],
+	[Vector2(48,-46),39,"重击东岭烽车","斥候：敌人靠烽火合围，先断了那团火！"],
+	[Vector2(-3,-70),0,"夺回中军鼓","军士：鼓声一响，走散的弟兄就知道往哪去。"],
+	[Vector2(-43,-81),-46,"夺青釭剑","夏侯恩：识得丞相的青釭剑么？"],
+	[Vector2(34,-104),39,"井旁寻阿斗","糜夫人：孩子交给将军了，莫再回头！"],
+	[Vector2(-14,-108),0,"重击曹军大纛","赵云：斩了中军大纛，乱其号令！"],
+	[Vector2(49,-63),39,"击退追将","张飞：子龙，桥头交给我，你去断他追兵！"]
 ]
 const ORDINAL:=["一","二","三","四","五","六","七"]
 const RALLY:=[
@@ -71,7 +71,7 @@ var _reply:=""
 var _ranks:=PackedVector3Array()
 var _boss_health:=0.0
 var _gate_health:=0.0
-var _station:=PackedInt32Array()
+
 var arena:Vector3:
 	get:return _arena
 var charge_direction:Vector3:
@@ -80,9 +80,10 @@ var warning:float:
 	get:return _wind
 func setup(b)->void:
 	terrain=load("res://terrain.gd").new(b.stage)
+	terrain.prepare_routes()
 	b.player=terrain.at(0,9)
 	b.boss.hp=0
-	b.boss.pos=terrain.at(0,-74)
+	b.boss.pos=terrain.at(0,-145)
 	b.point=0
 	b.phase=0
 	_gate_health=b.gate
@@ -101,70 +102,65 @@ func setup(b)->void:
 func _deploy(b)->void:
 	var rng:=RandomNumberGenerator.new()
 	rng.seed=360+b.stage
-	for i in b.ENEMIES:
-		var rank:float=float(i)/b.ENEMIES
-		var flank:=1.0 if i%2 else -1.0
-		var col:=float((i/2)%19)
-		var x:=flank*(1.0+col*1.68)+rng.randf_range(-0.35,0.35)
-		var z:=-rank*54.0+rng.randf_range(-0.6,0.6)
-		var post:=-1
-		match b.stage:
-			0:
-				if col<4:
-					x*=0.68
-				elif col>10:
-					z=-12.0-rank*30.0+flank*8
-			1:
-				x*=0.8+rank*0.22
-				z-=absf(x)*0.23
-			2:
-				post=mini(4,int(rank*5))
-				var gate:Vector2=terrain.PASSES[post]
-				z=gate.y+1.25+fmod(rank*5,1.0)*11
-				x=clampf(x*0.8+gate.x,-33.0,33.0)
-			3:
-				z=-11.0-rank*59
-				if i%5<2:
-					x=flank*(17+fmod(col,10.0)*1.4)
-		for attempt in 18:
-			if terrain.margin_at(x,z)>0.9:
-				break
-			x=rng.randf_range(-28,28)
-		if b.stage==1 and x>11 and z>-18 and z<-1:
-			var center:=lerpf(19,15.5,clampf((z+17)/14.5,0,1))
-			if i%3==0:
-				x=center+flank*rng.randf_range(2.6,3.5)
-			else:
-				x=rng.randf_range(-2,2)
-				z=rng.randf_range(-51,-34)
-		if b.stage==0 and x<-9 and z>-21 and z<-4 and i%3!=0:
-			x=rng.randf_range(15,22)
-			z=rng.randf_range(-40,-29)
-		var u=b.units[i]
-		if b.stage==0 and i in LOOKOUT:
-			x=-14.6
-			z=-20.4+LOOKOUT.find(i)*1.2
-			u.face=Vector3.RIGHT
-		u.pos=terrain.constrain(Vector3(x,0,z),0.5)
-		_ranks.append(u.pos)
-		_station.append(post)
-	for i in range(b.ENEMIES,b.ENEMIES+b.ALLIES):
-		var u=b.units[i]
+	_ranks.clear()
+	b.squads.clear()
+	var occupied:=PackedVector2Array()
+	for first in range(0,b.ENEMIES,b.SQUAD_SIZE):
+		var group:int=first/b.SQUAD_SIZE
+		var station:=-1
+		var camp:Vector2=terrain.musters[group%terrain.musters.size()]
 		if b.stage==2:
-			u.pos=terrain.constrain(Vector3((i%2*2-1)*(13+i%16),0,11+float(i%5)),0.45)
-		else:
-			u.pos=terrain.constrain(u.pos,0.45)
+			station=group%terrain.PASSES.size()
+			camp=terrain.musters[station]
+			if group%3==0 and station in [1,3]:
+				camp=terrain.musters[(5 if station==1 else 7)+group%2]
+		var center:=camp
+		var best:=-INF
+		for attempt in 32:
+			var q:=camp+Vector2(rng.randf_range(-17,17),rng.randf_range(-14,14))
+			if group%3==0 and b.stage!=2:
+				var line:Vector4=terrain.lanes[rng.randi_range(0,terrain.lanes.size()-1)]
+				q=Vector2(line.x,line.y)+Vector2(rng.randf_range(-4,4),rng.randf_range(-4,4))
+			var room:float=terrain.margin_at(q.x,q.y)
+			if room<2.8 or q.y>0 or (b.stage==3 and q.y>-15):
+				continue
+			if b.stage==0 and (q.y<-124 or (q.x<-10 and q.y>-23 and group%4!=0)):
+				continue
+			if b.stage==1 and q.y>-18 and q.x>10:
+				continue
+			if station>=0 and q.y<terrain.PASSES[station].y+3:
+				continue
+			var separation:=36.0
+			for other in occupied:
+				separation=minf(separation,q.distance_squared_to(other))
+			var score:=separation+minf(room,5)
+			if score>best:
+				best=score
+				center=q
+			if score>35:
+				break
+		if b.stage==0 and first==LOOKOUT[0]:
+			center=Vector2(-18,-18)
+		occupied.append(center)
+		var heading:=Vector3(rng.randf_range(-0.6,0.6),0,1).normalized()
+		b.form_squad(first,terrain.at(center.x,center.y),heading,station)
+	if b.stage==0:
+		for i in LOOKOUT:
+			var u=b.units[i]
+			u.kind=2
+			u.hp=b.VITALITY[2]
+			u.pos=terrain.at(-14.6,-20.4+LOOKOUT.find(i)*1.2)
+			u.face=Vector3.RIGHT
+	for first in range(b.ENEMIES,b.ENEMIES+b.ALLIES,b.SQUAD_SIZE):
+		var group:int=(first-b.ENEMIES)/b.SQUAD_SIZE
+		var x:float=(group%4-1.5)*4.3
+		var z:=11.2+floorf(group/4.0)*4.4
+		b.form_squad(first,terrain.at(x,z),Vector3.FORWARD,-1)
+	for i in b.ENEMIES+b.ALLIES:
+		_ranks.append(b.units[i].pos)
 func hold(b,i:int,u)->bool:
 	if b.stage==0 and b.point==0 and i in LOOKOUT:
 		u.face=(b.player-u.pos).slide(Vector3.UP).normalized()
-		u.moving=false
-		return true
-	if b.stage==2 and u.kind==4:
-		u.moving=false
-		return true
-	if i>=_ranks.size():
-		return false
-	if _station[i]>_opened or (u.pos.distance_squared_to(b.player)>21*21 and u.pos.distance_squared_to(_ranks[i])<4):
 		u.moving=false
 		return true
 	return false
@@ -207,20 +203,20 @@ func _rival(b)->void:
 	_salvo=0.25
 	_ambush=false
 	volley=0
-	var x:float=23.0 if i==2 else (-16.0 if i==4 else gate.x)
+	var x:float=43.0 if i==2 else (-60.0 if i==4 else gate.x)
 	fire_broken=false
 	stockade=false
 	_work=0
-	_boss(b,COLUMN[i],terrain.at(x,gate.y+4),[1080,1190,1140,1260,1350,1830][i])
+	_boss(b,COLUMN[i],terrain.at(x,-40 if i==2 else (-113 if i==4 else gate.y+5)),[1080,1190,1140,1260,1350,1830][i])
 	b.boss.sequence=[1,0,2,3,1,2][i]
 	var reply:="关羽：封金挂印，只为今日兄弟重逢！" if i==0 else ""
 	if i in [2,4]:
 		reply="斥候：击破侧翼火台，便能断箭开门！"
 		objective+=" · 破火台"
-		b.reinforce(fire_post(i),2,48)
+		b.reinforce_squads(fire_post(i),2,4)
 	_say(SALUTES[i],reply)
 func fire_post(i:int)->Vector3:
-	return terrain.at(-21,-15) if i==2 else terrain.at(24,-46)
+	return terrain.at(-38,-39) if i==2 else terrain.at(-10,-111)
 func _ride(b)->void:
 	var i:int=b.point/2
 	var raid:Array=RAIDS[i]
@@ -231,13 +227,13 @@ func _ride(b)->void:
 		_say(RALLY[i])
 		objective=ORDINAL[i]+"出 · 回到"+["西","中","东"][signi(raid[1])+1]+"桥南岸"
 		if i>=2:
-			b.reinforce(terrain.at(raid[1],-13.5),3 if i%2==0 else 1,36)
+			b.reinforce_squads(terrain.at(raid[1],-13.5),3 if i%2==0 else 1,3)
 		return
 	_say(raid[3])
 	objective=ORDINAL[i]+"进 · "+raid[2]
 	if i>=2:
 		# 桥头追骑、岭上弓阵和据点盾阵交替出现，已经击溃的阵地不原地复活。
-		b.reinforce(terrain.at(p.x,p.y+6),[0,0,1,2,3,1,2][i],84)
+		b.reinforce_squads(terrain.at(p.x,p.y+6),[0,0,1,2,3,1,2][i],7)
 	if i==3 or i==6:
 		_boss(b,"夏侯恩" if i==3 else "张郃",terrain.at(p.x,p.y),1240 if i==3 else 1860)
 func destination(b)->Vector3:
@@ -247,23 +243,23 @@ func destination(b)->Vector3:
 		0:
 			match b.point:
 				0:return terrain.at(-19,-18)
-				1,2:return terrain.at(0,ram_z+2.5)
-				_:return terrain.at(0,-69)
+				1,2:return terrain.at(terrain.road_x(ram_z+2.5),ram_z+2.5)
+				_:return terrain.at(0,-141)
 		1:
 			match b.point:
 				0:return wing(b.player.x>=-4)
-				2:return terrain.at(22*flank,-52)
-				3:return terrain.at(0,-17)
-				_:return terrain.at(0,-42)
+				2:return terrain.at(42*flank,-106)
+				3:return terrain.at(-8,-59)
+				_:return terrain.at(0,-94)
 		2:
 			if stockade:
 				return fire_post(b.point)
-			return terrain.at(-7,-76)
+			return terrain.at(-13,-175)
 	var raid:Array=RAIDS[mini(6,b.point/2)]
 	var p:Vector2=raid[0]
 	return terrain.at(raid[1],3.0) if b.point%2 else terrain.at(p.x,p.y)
 func wing(east:bool)->Vector3:
-	return terrain.at(19,-19) if east else terrain.at(-23,-27)
+	return terrain.at(19,-19) if east else terrain.at(-44,-46)
 func goal(b)->Vector3:
 	var target:=destination(b)
 	if b.stage==3 and b.point%2==0 and b.player.z>-9:
@@ -312,12 +308,12 @@ func _outpost(b,power:float,radius:float)->bool:
 		b.point=1
 		progress=0
 		objective="穿越雪谷 · 击破"+("西" if east else "东")+"阵臧霸"
-		_boss(b,"臧霸",terrain.at(-22*flank,-48),1450)
+		_boss(b,"臧霸",terrain.at(-42*flank,-102),1450)
 		if east:
 			_say("斥候：敌骑已断！小心西营齐射，瞄准雪地红圈。","臧霸：想过雪谷，先过我这一关！")
 		else:
 			_say("斥候：敌弓已哑，东岭铁骑从侧翼杀来了！","臧霸：东阵听令，绕后截断退路！")
-			b.reinforce(terrain.at(7,-22),3,84)
+			b.reinforce_squads(terrain.at(43,-51),3,7)
 	else:
 		_say("军士：鼓旗尽折，西凉军两翼都断了！")
 	b.sound.emit("kill")
@@ -350,7 +346,7 @@ func strike(b,power:float,radius:float)->bool:
 		ram_hits+=1
 		b.gate=_gate_health*(3-ram_hits)/3.0
 		progress=ram_hits/3.0
-		b.effect.emit("slam",terrain.at(0,-61),Vector3.FORWARD,6.0)
+		b.effect.emit("slam",terrain.at(0,-131),Vector3.FORWARD,6.0)
 		b.sound.emit("heavy")
 		if ram_hits>=3:
 			_open(b)
@@ -371,7 +367,7 @@ func strike(b,power:float,radius:float)->bool:
 			progress=0
 			objective="回师谷口 · 夺中军牙旗"
 			_say("张飞：后营已经断了！回谷口夺旗，引吕布出阵！")
-			b.reinforce(terrain.at(0,-14),1,105)
+			b.reinforce_squads(terrain.at(-8,-55),1,9)
 	elif b.stage==3 and b.point in [2,10] and heavy:
 		_work+=1
 		progress=_work/2.0
@@ -434,8 +430,10 @@ func _rockfall(b,dt:float)->void:
 		b.effect.emit("slam",nearest,Vector3.UP,2.0)
 	if after==before:
 		return
-	for i in range(b.ENEMIES+b.ALLIES):
+	for i in b.units.size():
 		var unit=b.units[i]
+		if unit==b.boss:
+			continue
 		if unit.hp<=0 or absf(unit.pos.x-after.x)>5.5 or i in rock_victims:
 			continue
 		var hit:=Geometry3D.get_closest_point_to_segment(unit.pos,before,after)
@@ -497,20 +495,11 @@ func _counterattack(b)->void:
 		return
 	_ambush=true
 	if b.point==3:
-		var count:=0
-		for i in b.ENEMIES:
-			var u=b.units[i]
-			if _station[i]!=_opened or u.hp<=0 or u.kind==2:
+		for group in b.squads:
+			if group.station!=_opened or group.alive<=0:
 				continue
-			var p:Vector3=b.player+Vector3((1 if count%2 else -1)*(4.0+count*0.16),0,1.5+count%5)
-			u.pos=terrain.constrain(p,0.45)
-			u.wind=0
-			u.dash=0
-			u.target=-1
-			u.wait=0.75
-			count+=1
-			if count>=12:
-				break
+			b.form_ambush(group,b.player+Vector3.BACK*5)
+			break
 		_say("卞喜：伏兵何在？截住他的退路！")
 	elif b.point==5:
 		b.boss.wait=0
@@ -542,30 +531,30 @@ func _siege(b,dt:float)->void:
 				return
 			var defenders:=0
 			for u in b.units:
-				if u.hp>0 and u.kind!=4 and absf(u.pos.x)<2.5 and u.pos.z<ram_z and u.pos.z>ram_z-6:
+				if u.hp>0 and u.kind!=4 and absf(u.pos.x-terrain.road_x(u.pos.z))<2.5 and u.pos.z<ram_z and u.pos.z>ram_z-6:
 					defenders+=1
 					if defenders>=3:
 						break
-			ram_z=maxf(-57.5,ram_z-dt*(0.95 if defenders>=3 else 5.3))
-			progress=(-12.0-ram_z)/45.5
-			if ram_z<=-57.5:
+			ram_z=maxf(-127.5,ram_z-dt*(2.25 if defenders>=3 else 6.5))
+			progress=(-12.0-ram_z)/115.5
+			if ram_z<=-127.5:
 				b.point=2
 				progress=0
 				objective="冲车旁重击三次 · 撞开城门"
 				_say("军士：举槌！听将军号令，合力撞门！")
 		3:
-			if b.player.z<-63:
+			if b.player.z<-133:
 				b.point=4
-				_boss(b,"华雄",terrain.at(0,-74),2080)
+				_boss(b,"华雄",terrain.at(0,-145),2080)
 				_recover(b,70)
 				objective="温酒尚热 · 斩华雄"
 				_say("关羽：且把酒斟下，某去便来。")
 func _challenge(b)->void:
 	duel=true
-	_arena=terrain.at(0,-42)
+	_arena=terrain.at(0,-94)
 	# 守关的后队在擂场北缘列阵；下方统一收兵，不参与决斗。
-	b.reinforce(terrain.at(0,-54),1,60)
-	_boss(b,"吕布",terrain.at(0,-46),5450)
+	b.reinforce_squads(terrain.at(0,-106),1,5)
+	_boss(b,"吕布",terrain.at(0,-98),5450)
 	b.point=5
 	b.arrows.clear()
 	b.threats.clear()
@@ -651,7 +640,7 @@ func _victory(b)->void:
 		_work=0
 		objective="横穿后营 · 重击摧毁"+("东" if flank==1 else "西")+"营辎重"
 		_say("臧霸：拦住他们，莫让后营失火！")
-		b.reinforce(terrain.at(16*flank,-48),3 if drum<WING_POWER else 1,102)
+		b.reinforce_squads(terrain.at(35*flank,-103),3 if drum<WING_POWER else 1,9)
 		return
 	match b.stage:
 		0,1:
@@ -727,6 +716,7 @@ func tick(b,dt:float)->void:
 		3:_sortie(b,dt)
 func snapshot()->Dictionary:
 	var data:={"boss_health":_boss_health,"drum":drum,"beacon":beacon,"flank":flank}
+	data.map_revision=2
 	data.rock_time=rock_time
 	data.rock_hit=rock_hit
 	data.rock_victims=rock_victims.duplicate()
@@ -752,3 +742,32 @@ func restore(b,data:Dictionary)->void:
 	if boss_active:
 		b.enemy_hp=_boss_health
 	terrain.opened=_opened
+	if not data.has("map_revision"):
+		_relocate(b)
+func _relocate(b)->void:
+	b.arrows.clear()
+	volley=0
+	for i in _ranks.size():
+		b.units[i].pos=_ranks[i]
+	if b.stage==0:
+		ram_z=lerpf(-12,-127.5,clampf((-12-ram_z)/45.5,0,1))
+		b.boss.pos=terrain.at(0,-145)
+	elif b.stage==1:
+		_arena=terrain.at(0,-94)
+		b.boss.pos=terrain.at(0,-98) if duel else terrain.at(-42*flank,-102)
+	elif b.stage==2 and boss_active:
+		var gate:Vector2=terrain.PASSES[CROSSING[b.point]]
+		b.boss.pos=terrain.at(43,-40) if b.point==2 else (terrain.at(-60,-113) if b.point==4 else terrain.at(gate.x,gate.y+5))
+	elif b.stage==3 and boss_active:
+		var raid:Vector2=RAIDS[b.point/2][0]
+		b.boss.pos=terrain.at(raid.x,raid.y)
+	if b.point==0:
+		b.player=terrain.constrain(b.player,0.52)
+	elif b.stage==2:
+		var gate:Vector2=terrain.PASSES[maxi(_opened-1,0)]
+		b.player=terrain.at(gate.x,gate.y-3)
+	elif b.stage==3:
+		var raid:Array=RAIDS[mini(6,b.point/2)]
+		b.player=terrain.at(raid[0].x,raid[0].y) if b.point%2 else terrain.at(raid[1],3)
+	else:
+		b.player=terrain.constrain(destination(b)+Vector3.BACK*5,0.52)

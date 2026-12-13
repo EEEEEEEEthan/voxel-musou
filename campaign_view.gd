@@ -91,14 +91,14 @@ func sync(b,t:float)->void:
 					_standard(c.wing(false),RED,t)
 					_ring(c.wing(false),4.4,c.beacon/c.WING_POWER,22,GOLD)
 				if b.point==2:
-					var stores:Vector3=_terrain.at(c.flank*22,-52)
+					var stores:Vector3=_terrain.at(c.flank*42,-106)
 					for j in 6:
 						var x:=float(j%3-1)*1.52
 						var y:=0.67+floorf(j/3.0)*1.32
 						_box(stores,x,y,0,1.46,1.24,1.53,WOOD)
 						_box(stores,x,y,0,0.44,1.33,1.65,BRASS if j%2==0 else RED)
 				if b.point==3:
-					_standard(_terrain.at(0,-17),RED,t)
+					_standard(_terrain.at(-8,-59),RED,t)
 			if c.duel:
 				_ring(c.arena,11.2,0.0,72,GOLD)
 				if c.warning>0:
@@ -213,7 +213,8 @@ func _port(p:Vector3)->void:
 			_box(p,x,y,0,0.23,0.23,1.16,GOLD)
 	_box(p,0,2,0.62,1.1,1.1,0.24,GOLD,Basis(Vector3.BACK,PI/4))
 func _ram(c)->void:
-	var p:Vector3=_terrain.at(0,c.ram_z)
+	var p:Vector3=_terrain.at(_terrain.road_x(c.ram_z),c.ram_z)
+	var start:=_count
 	var swing:=sin(c.ram_kick/0.54*PI)
 	for side in [-1,1]:
 		_box(p,side*1.06,0.97,0,0.38,0.36,5.1,WOOD)
@@ -235,6 +236,14 @@ func _ram(c)->void:
 	_box(p,0,1.72,-3.24-1.17*swing,1.25,1.25,0.79,INK)
 	for i in [-2,0,2]:
 		_box(p,0,1.72,i-0.4-1.17*swing,1.07,1.07,0.27,BRASS)
+	var front:Vector3=_terrain.at(_terrain.road_x(c.ram_z-1),c.ram_z-1)
+	var back:Vector3=_terrain.at(_terrain.road_x(c.ram_z+1),c.ram_z+1)
+	var orientation:=Basis.looking_at(front-back)
+	for i in range(start,_count):
+		var piece:=_props.get_instance_transform(i)
+		piece.origin=p+orientation*(piece.origin-p)
+		piece.basis=orientation*piece.basis
+		_props.set_instance_transform(i,piece)
 func _raid(b,t:float)->void:
 	var i:int=mini(6,b.point/2)
 	var raid:Array=b.campaign.RAIDS[i]

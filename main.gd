@@ -600,6 +600,8 @@ func _process(delta: float):
 			move = move.normalized()
 		move = move.rotated(Vector3.UP,camera.yaw)
 		# 分步推进，低帧率下也不穿过闪避判定与箭矢。
+		if not headless:
+			b.view_planes=camera.get_frustum()
 		var count := ceili(dt * 60)
 		for i in count:
 			b.advance(dt/count,move,held,tapped)

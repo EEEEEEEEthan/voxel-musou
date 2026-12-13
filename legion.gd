@@ -10,6 +10,7 @@ const PALE = Color("fffcd5")
 var models: Array[MultiMesh] = []
 var shade: MultiMesh
 var particles: MultiMesh
+var standards:MultiMesh
 var streak := ImmediateMesh.new()
 var streak_mat := StandardMaterial3D.new()
 var hero: Node3D
@@ -43,13 +44,13 @@ func build(b: Battle):
 	sim = b
 	for j in 2:
 		for i in 5:
-			models.append(_batch(Actors.troop(i, j == 1), 2048))
+			models.append(_batch(Actors.troop(i, j == 1),Battle.UNIT_CAP))
 	_hit_material.albedo_color = Color("fff8dc")
 	_hit_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	for i in 5:
 		var white := Actors.troop(i,false).duplicate() as ArrayMesh
 		white.surface_set_material(0,_hit_material)
-		models.append(_batch(white,2048))
+		models.append(_batch(white,Battle.UNIT_CAP))
 	hero = Actors.new()
 	enemy = Actors.new()
 	add_child(hero)
@@ -63,13 +64,19 @@ func build(b: Battle):
 	dark.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	dark.albedo_color = Color(0.07, 0.035, 0.05, 0.45)
 	quad.material = dark
-	shade = _batch(quad, 2048)
+	shade = _batch(quad,Battle.UNIT_CAP)
 	var cube := BoxMesh.new()
 	var glowing := StandardMaterial3D.new()
 	glowing.vertex_color_use_as_albedo = true
 	glowing.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	cube.material = glowing
 	particles = _batch(cube, 700, true)
+	var cloth:=BoxMesh.new()
+	var fabric:=StandardMaterial3D.new()
+	fabric.vertex_color_use_as_albedo=true
+	fabric.specular_mode=BaseMaterial3D.SPECULAR_DISABLED
+	cloth.material=fabric
+	standards=_batch(cloth,ceili(float(Battle.UNIT_CAP)/Battle.SQUAD_SIZE)*7,true)
 	var fx := MeshInstance3D.new()
 	fx.mesh = streak
 	fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -221,8 +228,36 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 		models[i].visible_instance_count = count[i]
 		visible_soldiers += count[i]
 	shade.visible_instance_count = shadows
+	_standards(t,camera)
 	_draw_fx(dt,menu)
 
+func _standards(t:float,camera:Camera3D)->void:
+	var n:=0
+	for group in sim.squads:
+		if group.alive<4 or group.center.distance_squared_to(sim.player)<81:
+			continue
+		var leader:=group.first
+		while leader<group.first+Battle.SQUAD_SIZE and sim.units[leader].hp<=0:
+			leader+=1
+		if leader==group.first+Battle.SQUAD_SIZE:
+			continue
+		var u:=sim.units[leader]
+		if u.launch>0 or not camera.is_position_in_frustum(u.pos+Vector3.UP*2):
+			continue
+		var p:=u.pos-group.facing*0.28
+		var tint:=Color("197786") if group.ally else Color("901e1f")
+		var wave:=t*4.2+group.first
+		var basis:=Basis(Vector3.UP,0.42+sin(wave)*0.12)
+		standards.set_instance_transform(n,Transform3D(basis.scaled_local(Vector3(0.084,2.8,0.084)),p+Vector3.UP*2.04))
+		standards.set_instance_color(n,Color("542d22"))
+		n+=1
+		for j in 6:
+			var offset:=Vector3(0.12+j*0.21,2.88-0.02*j,sin(wave-j*0.7)*j*0.046)
+			var dimensions:=Vector3(0.225,1.04-0.04*j,0.09)
+			standards.set_instance_transform(n,Transform3D(basis.scaled_local(dimensions),p+basis*offset))
+			standards.set_instance_color(n,SUN if j==1 else tint)
+			n+=1
+	standards.visible_instance_count=n
 func _strip(at: Vector3, radius: float, width: float, color: Color, angle := 0.0, arc := TAU, tilt := 0.0):
 	var steps := 50 if radius > 4 else 24
 	var prev: Vector3

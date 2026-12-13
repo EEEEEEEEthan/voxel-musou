@@ -19,6 +19,8 @@ var game
 var fade := GradientTexture2D.new()
 var transition: ImageTexture
 var transition_time := 0.0
+var _contour_stage:=-1
+var _contours:=PackedVector2Array()
 
 func dissolve():
 	var image := get_viewport().get_texture().get_image()
@@ -110,6 +112,7 @@ func _menu():
 				text(("左右或摇杆调整" if g.device == "gamepad" else "左右键调整")+"   ·   自动保存",88,197,18,MUTED)
 			"pause":
 				text(g.MISSIONS[g.mission]+"    /    "+g.OBJECTIVES[g.mission],88,197,20)
+				_battle_map()
 			"win","lose": _summary()
 	var options: Array = g.choices()
 	for i in options.size():
@@ -189,10 +192,127 @@ func _summary():
 	else:
 		text("武将阵亡，整军再战。",88,318,22,GOLD)
 
-func _map_strip(c:Vector2,a:Vector2,b:Vector2,r:float,tint:Color)->void:
+func _contour_map(land,bounds:Rect2,shift:Vector2,zoom:float)->void:
+	if _contour_stage!=land.stage:
+		_contour_stage=land.stage
+		_contours.clear()
+		for z in range(ceili(bounds.position.y),floori(bounds.end.y)):
+			for x in range(ceili(bounds.position.x),floori(bounds.end.x)):
+				if land.margin_at(x,z)>-2:
+					continue
+				var p:=Vector2(x,z)
+				var h:=floori(land.height(Vector3(x,0,z))/3.5)
+				if floori(land.height(Vector3(x+1,0,z))/3.5)!=h:
+					_contours.append(p)
+					_contours.append(p+Vector2.DOWN)
+				if floori(land.height(Vector3(x,0,z+1))/3.5)!=h:
+					_contours.append(p)
+					_contours.append(p+Vector2.RIGHT)
+	if not _contours.is_empty():
+		draw_set_transform(shift,0,Vector2.ONE*zoom)
+		draw_multiline(_contours,Color(MUTED,0.13))
+		draw_set_transform(Vector2.ZERO)
+func _map_label(pos:Vector2,label:String,side:float)->void:
+	var p:=pos+Vector2(side*26,-19)
+	draw_line(pos,p,Color(WHITE,0.72),1.2,true)
+	draw_circle(pos,3,WHITE)
+	var width:=bold.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x
+	text(label,p.x+5 if side>0 else p.x-width-5,p.y+5,15,WHITE,true,3)
+func _battle_map()->void:
+	var b=game.b
+	var land=b.campaign.terrain
+	var rect:=Rect2(size*Vector2(0.448,0.063),size*Vector2(0.505,0.87))
+	var area:=rect.grow_individual(-26,-74,-26,-68)
+	var bounds:=Rect2(Vector2.ZERO,Vector2.ZERO)
+	for line:Vector4 in land.lanes:
+		bounds=bounds.expand(Vector2(line.x,line.y)).expand(Vector2(line.z,line.w))
+	bounds=bounds.grow(15)
+	var zoom:=minf(area.size.x/bounds.size.x,area.size.y/bounds.size.y)
+	var center:=area.get_center()
+	var shift:=center-bounds.get_center()*zoom
+	var left:=rect.position.x+26
+	var right:=rect.end.x-26
+	draw_rect(rect,Color("101821f5"))
+	draw_rect(rect,Color(GOLD,0.48),false,1.2)
+	text("战 场 全 图",left,rect.position.y+41,23,GOLD,true)
+	text(b.campaign.objective,left+148,rect.position.y+40,17,WHITE)
+	draw_line(Vector2(left,area.position.y-15),Vector2(right,area.position.y-15),Color(GOLD,0.38))
+	for i in range(-4,5):
+		var x:=center.x+i*area.size.x/10
+		var y:=center.y+i*area.size.y/10
+		draw_line(Vector2(x,area.position.y),Vector2(x,area.end.y),Color(MUTED,0.07))
+		draw_line(Vector2(left,y),Vector2(right,y),Color(MUTED,0.07))
+	_contour_map(land,bounds,shift,zoom)
+	_map_land(center,bounds.get_center(),0,zoom,land,area.size.x)
+	var allies:=0
+	var enemies:=0
+	var fighting:=0
+	for squad in b.squads:
+		if squad.alive<=0:
+			continue
+		var pos:=shift+Vector2(squad.center.x,squad.center.z)*zoom
+		var tint:=JADE if squad.ally else Color("e86b50")
+		var radius:float=2.0+2.1*float(squad.alive)/b.SQUAD_SIZE
+		if squad.ally:
+			allies+=1
+		else:
+			enemies+=1
+		if squad.opponent>=0 and not squad.marching:
+			if squad.ally:
+				fighting+=1
+			draw_arc(pos,radius+3,0,TAU,16,Color(GOLD,0.85),1.2,true)
+		if squad.marching:
+			draw_line(pos,pos+Vector2(squad.facing.x,squad.facing.z)*10,tint,1.6,true)
+		draw_circle(pos,radius+1.2,INK)
+		draw_circle(pos,radius,tint)
+	match b.stage:
+		0:
+			_map_label(shift+Vector2(-19,-18)*zoom,"西坡烽台",-1)
+			_map_label(shift+Vector2(0,-132)*zoom,"汜水关",1)
+			_map_label(shift+Vector2(land.road_x(b.campaign.ram_z),b.campaign.ram_z)*zoom,"冲车",1)
+		1:
+			_map_label(shift+Vector2(-44,-46)*zoom,"西营号旗" if b.campaign.beacon<b.campaign.WING_POWER else "西营已破",-1)
+			_map_label(shift+Vector2(19,-19)*zoom,"东岭战鼓" if b.campaign.drum<b.campaign.WING_POWER else "东岭已破",1)
+			_map_label(shift+Vector2(0,-94)*zoom,"雪谷",1)
+		2:
+			for i in land.PASSES.size():
+				_map_label(shift+land.PASSES[i]*zoom,b.campaign.STATIONS[[0,1,3,4,5][i]],1 if i%2 else -1)
+		3:
+			for i in land.BRIDGES.size():
+				_map_label(shift+Vector2(land.BRIDGES[i],land.FORD_Z)*zoom,["西桥","中桥","东桥"][i],-1 if i==0 else 1)
+	var player:=shift+Vector2(b.player.x,b.player.z)*zoom
+	var target:Vector3=b.campaign.destination(b)
+	var goal:=shift+Vector2(target.x,target.z)*zoom
+	var cursor:Vector3=b.player
+	for i in 40:
+		var next:Vector3=land.waypoint(cursor,target,true)
+		var a:=shift+Vector2(cursor.x,cursor.z)*zoom
+		var end:=shift+Vector2(next.x,next.z)*zoom
+		if end.distance_to(a)<0.2:
+			break
+		draw_dashed_line(a,end,GOLD,2.0,5.0)
+		if next.is_equal_approx(target):
+			break
+		cursor=next
+	draw_circle(goal,9,INK)
+	draw_arc(goal,8,0,TAU,24,GOLD,2.2,true)
+	draw_circle(goal,3.4,GOLD)
+	var dir:=Vector2(b.face.x,b.face.z).normalized()
+	draw_circle(player,9,INK)
+	draw_colored_polygon([player+dir*12,player+dir.orthogonal()*7-dir*7,player-dir*3,player-dir.orthogonal()*7-dir*7],WHITE)
+	mid("北",right-15,area.position.y+22,16,MUTED)
+	text("我军  %d 队"%allies,left,area.end.y+40,16,JADE,true)
+	text("敌军  %d 队"%enemies,left+137,area.end.y+40,16,Color("fa927a"),true)
+	text("接战友军  %d 队"%fighting,left+288,area.end.y+40,16,GOLD,true)
+	text("▲  主将",right-80,area.end.y+40,16,WHITE,true)
+func _map_strip(c:Vector2,a:Vector2,b:Vector2,r:float,tint:Color,extent:=80.0)->void:
+	if a==b:
+		if a.length()+r<=extent:
+			draw_circle(c+a,r,tint)
+		return
 	var axis:=(b-a).normalized()
 	var closest:=a-axis*a.dot(axis)
-	var limit:=80-r
+	var limit:=extent-r
 	if closest.length_squared()>limit*limit:
 		return
 	var span:=sqrt(limit*limit-closest.length_squared())
@@ -206,12 +326,15 @@ func _map_strip(c:Vector2,a:Vector2,b:Vector2,r:float,tint:Color)->void:
 	if first!=last:
 		draw_line(first,last,tint,2*r)
 		draw_circle(last,r,tint)
-func _map_land(c:Vector2,origin:Vector2,angle:float,zoom:float,land)->void:
+func _map_land(c:Vector2,origin:Vector2,angle:float,zoom:float,land,extent:=80.0)->void:
 	var offset:=(-origin).rotated(angle)*zoom
 	var transform:=Transform2D(angle,Vector2.ZERO).scaled(Vector2.ONE*zoom)
 	transform.origin=offset
 	if land.stage==3:
-		_map_strip(c,transform*Vector2(-36,-6),transform*Vector2(36,-6),7,Color("30647a"))
+		for x in range(-78,78,3):
+			var a:=Vector2(x,land.river_z(x))
+			var b:=Vector2(x+3,land.river_z(x+3))
+			_map_strip(c,transform*a,transform*b,5*zoom,Color("30647a"),extent)
 	for layer in 2:
 		for i in land.lanes.size():
 			var line:Vector4=land.lanes[i]
@@ -220,16 +343,19 @@ func _map_land(c:Vector2,origin:Vector2,angle:float,zoom:float,land)->void:
 			if layer==1 and a==b:
 				continue
 			var radius:float=land.widths[i]*zoom if layer==0 else 1.1
-			_map_strip(c,a,b,radius,Color("635845") if layer==0 else Color("a28e65"))
+			_map_strip(c,a,b,radius,Color("635845") if layer==0 else Color("a28e65"),extent)
 	for wall:AABB in land.walls:
 		var q:=wall.get_center()
 		var half:=Vector2(wall.size.x*0.5,0)
-		_map_strip(c,transform*(Vector2(q.x,q.z)-half),transform*(Vector2(q.x,q.z)+half),1.1,Color("201d23"))
+		if land.stage==2:
+			half.x=minf(half.x,6)
+			q.x=wall.end.x-half.x if wall.position.x<-70 else wall.position.x+half.x
+		_map_strip(c,transform*(Vector2(q.x,q.z)-half),transform*(Vector2(q.x,q.z)+half),1.1,Color("241f22"),extent)
 	for i in range(land.opened,land.doors.size()):
 		var door:AABB=land.doors[i]
 		var q:=door.get_center()
 		var half:=Vector2(door.size.x*0.5,0)
-		_map_strip(c,transform*(Vector2(q.x,q.z)-half),transform*(Vector2(q.x,q.z)+half),1.5,RED)
+		_map_strip(c,transform*(Vector2(q.x,q.z)-half),transform*(Vector2(q.x,q.z)+half),2.0,RED,extent)
 func _radar():
 	var b = game.b
 	var c := Vector2(1159,118)
@@ -238,28 +364,30 @@ func _radar():
 	draw_arc(c,46,0,TAU,64,Color(WHITE,0.15),1,true)
 	var angle: float = game.camera.yaw
 	var origin := Vector2(b.player.x,b.player.z)
-	_map_land(c,origin,angle,1.65,b.campaign.terrain)
-	for i in range(0,b.units.size(),8):
-		var u = b.units[i]
-		if u.hp <= 0:
+	_map_land(c,origin,angle,0.81,b.campaign.terrain)
+	for group in b.squads:
+		if group.alive<=0:
 			continue
-		var d := (Vector2(u.pos.x,u.pos.z)-origin).rotated(angle)*1.65
-		if d.length_squared() < 78*78:
-			draw_rect(Rect2(c+d,Vector2(2,2)),JADE if u.kind == 4 else Color("f4523a"))
+		var d:=(Vector2(group.center.x,group.center.z)-origin).rotated(angle)*0.81
+		if d.length_squared()<77*77:
+			var tint:=JADE if group.ally else Color("f4523a")
+			draw_circle(c+d,1.9,tint)
+			if group.opponent>=0 and not group.marching:
+				draw_arc(c+d,3.5,0,TAU,10,GOLD,0.7)
 	var campaign=b.campaign
 	if b.stage==1 and campaign.rock_time>=0 and campaign.rock_time<campaign.ROCK_DELAY+campaign.ROCK_TRAVEL:
 		var rock:Vector3=campaign.rock_position(campaign.rock_time)
 		var end:Vector3=campaign.rock_position(campaign.ROCK_DELAY+campaign.ROCK_TRAVEL)
-		var start:=(Vector2(rock.x,rock.z)-origin).rotated(angle)*1.65
-		_map_strip(c,start,(Vector2(end.x,end.z)-origin).rotated(angle)*1.65,2.4,RED)
+		var start:=(Vector2(rock.x,rock.z)-origin).rotated(angle)*0.81
+		_map_strip(c,start,(Vector2(end.x,end.z)-origin).rotated(angle)*0.81,2.4,RED)
 		draw_circle(c+start.limit_length(76),4,WHITE)
 	if campaign.volley>0:
 		var aim:Vector3=campaign.impact_at
-		var danger:=(Vector2(aim.x,aim.z)-origin).rotated(angle)*1.65
+		var danger:=(Vector2(aim.x,aim.z)-origin).rotated(angle)*0.81
 		if danger.length()<72:
-			draw_arc(c+danger,6.6,0,TAU,24,Color("ff5629"),2,true)
+			draw_arc(c+danger,3.3,0,TAU,24,Color("ff5629"),2,true)
 	var p:Vector3=b.goal()
-	var marker := (Vector2(p.x,p.z)-origin).rotated(angle)*1.65
+	var marker := (Vector2(p.x,p.z)-origin).rotated(angle)*0.81
 	var route:=marker.limit_length(76)
 	for j in range(10,int(route.length()),6):
 		draw_circle(c+route.normalized()*j,1.4,GOLD)

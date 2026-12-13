@@ -9,6 +9,7 @@ func _ready() -> void:
 	_chains()
 	_defense()
 	_crowds()
+	_squads()
 	_flanks()
 	_fire_post()
 	_checkpoint()
@@ -96,6 +97,57 @@ func _crowds():
 	b.advance(0.02,Vector3.ZERO,{}, {})
 	check(b.result=="lose","同帧达成主目标时阵亡优先")
 
+func _squads()->void:
+	var b:=Battle.new(0,1,1)
+	var land=b.campaign.terrain
+	var enemy:=b.squads.front() as Battle.Squad
+	var ally:=b.squads.back() as Battle.Squad
+	check(b.squads.size()*b.SQUAD_SIZE==b.ENEMIES+b.ALLIES,"双方整队部署且不包含主将")
+	for group in b.squads:
+		if group!=enemy and group!=ally:
+			for i in range(group.first,group.first+b.SQUAD_SIZE):
+				b.units[i].hp=0
+	var center:Vector3=land.at(-16,-88)
+	b._place(enemy,center,Vector3.BACK)
+	b._place(ally,center+Vector3.BACK*4,Vector3.FORWARD)
+	var camera:=Camera3D.new()
+	add_child(camera)
+	camera.position=b.player+Vector3.UP*5
+	camera.look_at(center)
+	b.view_planes=camera.get_frustum()
+	b._orders()
+	check(not enemy.remote and not ally.remote,"远处可见的战斗保留单兵")
+	camera.rotate_y(PI)
+	b.view_planes=camera.get_frustum()
+	b._orders()
+	check(enemy.remote and ally.remote,"双方远离玩家且离屏时按队结算")
+	var hp:=b.units[ally.first].hp
+	var kills:=b.kills
+	for i in 26:
+		b._army(1.0/60)
+	check(b.units[ally.first].hp<hp and b.kills==kills,"离屏接战损耗真实兵力且不算玩家斩数")
+	b.player=center
+	b._orders()
+	check(not enemy.remote and not ally.remote,"玩家接近时恢复单兵")
+	camera.free()
+	var start:=Battle.new(0,0,1)
+	var origin:Vector3=start.campaign.terrain.at(-16,-88)
+	var total:=start.units.size()
+	var sent:=start.reinforce_squads(origin,1,3)
+	check(sent>0 and start.units.size()-total==sent*start.SQUAD_SIZE,"增援按完整队伍入场")
+	var last:=start.squads.back() as Battle.Squad
+	var before:=last.center.distance_to(start.player)
+	for group in start.squads:
+		if group!=last:
+			for i in range(group.first,group.first+start.SQUAD_SIZE):
+				start.units[i].hp=0
+	for i in 110:
+		start._army(0.32)
+	check(last.center.distance_to(start.player)<before*0.5,"长距离编队能绕过山脊抵达前线")
+	var state:=start.snapshot()
+	var resumed:=Battle.new(0,0,1)
+	resumed.restore(state)
+	check(resumed.snapshot().squads==state.squads and resumed.units.size()==start.units.size(),"存档保留整队增援和离屏战损")
 func _flanks():
 	for east in [true,false]:
 		var b:=Battle.new(1,1,1)
