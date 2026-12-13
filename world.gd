@@ -240,12 +240,15 @@ func _paint_field() -> void:
 		var center:float=_terrain.road_x(z)
 		var half:float=_terrain.lane_half(z)
 		if _stage!=2:
-			for side in [-1,1]:
-				var flank:float=side*_terrain.flank_x(z)
-				if flank<3.5:
-					continue
-				_paint(flank,z,mini(5.2,half+0.8),0.5,_tint(_soil.lerp(_road,0.78),0.05))
-				_paint(flank+1.3,z,0.5,0.5,_road.darkened(0.1))
+			var flank:float=_terrain.flank_x(z)
+			if absf(flank-center)>half+1.5:
+				_paint(flank,z,mini(5.0,half+0.6),0.5,_tint(_soil.lerp(_road,0.78),0.05))
+				_paint(flank+1.1,z,0.45,0.5,_road.darkened(0.1))
+			if _stage in [1,3]:
+				var west:float=_terrain.west_x(z)
+				if absf(west-center)>half+1.5 and absf(west-flank)>3.0:
+					_paint(west,z,mini(5.0,half+0.6),0.5,_tint(_soil.lerp(_road,0.74),0.05))
+					_paint(west-1.1,z,0.45,0.5,_road.darkened(0.1))
 		var width := half*2.0 + 1.4 + _rand(0, 1.2)
 		_paint(center, z, width + 2.4, 0.5, _soil.lerp(_road, 0.55))
 		_paint(center, z, width, 0.5, _tint(_road, 0.024))
