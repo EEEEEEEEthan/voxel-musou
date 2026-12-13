@@ -10,8 +10,8 @@ func _ready()->void:
 		actor.pose(0.31,0.4,"idle",0,0)
 		var rest:Transform3D=actor._body.transform
 		var silhouettes:Array[Transform3D]=[]
-		for action in ["light","heavy","counter","musou","parry","dodge","charge","air","dive","land"]:
-			var steps:=range(1,5) if action=="light" else range(5) if action=="heavy" else range(1,4) if action=="charge" else [0]
+		for action in ["light","heavy","counter","musou","parry","dodge"]:
+			var steps:=range(1,5) if action=="light" else range(5) if action=="heavy" else [0]
 			for combo:int in steps:
 				actor.pose(0.31,0.4,action,0.4,combo)
 				var contact:Transform3D=actor._body.transform

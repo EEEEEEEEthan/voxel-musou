@@ -20,22 +20,22 @@ const BRIEFS = [
 	"乱军之中七次折返，夺旗破阵，归师桥头。"
 ]
 const FORGES = ["锋刃  攻击 +9%", "磐石  气血 +115", "战意  蓄能加速"]
-const LABELS = ["前进", "后退", "左移", "右移", "轻攻", "重击", "闪避", "跳跃", "格挡", "无双", "锁定", "清锁"]
+const LABELS = ["前进", "后退", "左移", "右移", "轻攻", "重击", "闪避", "格挡", "无双", "锁定", "清锁"]
 const DEFAULTS = {"up": KEY_W, "down": KEY_S, "left": KEY_A, "right": KEY_D, "light": KEY_J,
-	"heavy": KEY_K, "dodge": KEY_SHIFT, "jump": KEY_SPACE, "guard": KEY_L, "musou": KEY_U, "lock": KEY_Q, "clear": KEY_E}
+	"heavy": KEY_K, "dodge": KEY_SPACE, "guard": KEY_L, "musou": KEY_U, "lock": KEY_Q, "clear": KEY_E}
 const AXIS_BASE := 1000
-# 现代第三人称习惯：R3 锁定/解除（lock 本身已是切换），LB 仅强制清锁；A/空格跳跃；无独立冲刺槽故不占用 L3。
+# 现代第三人称习惯：R3 锁定/解除（lock 本身已是切换），LB 仅强制清锁；无独立冲刺槽故不占用 L3。
 const PAD_DEFAULTS = {
 	"up": JOY_BUTTON_DPAD_UP, "down": JOY_BUTTON_DPAD_DOWN, "left": JOY_BUTTON_DPAD_LEFT,
 	"right": JOY_BUTTON_DPAD_RIGHT, "light": JOY_BUTTON_X, "heavy": JOY_BUTTON_Y,
-	"dodge": JOY_BUTTON_B, "jump": JOY_BUTTON_A, "guard": AXIS_BASE+JOY_AXIS_TRIGGER_LEFT,
-	"musou": JOY_BUTTON_RIGHT_SHOULDER, "lock": JOY_BUTTON_RIGHT_STICK, "clear": JOY_BUTTON_LEFT_SHOULDER
+	"dodge": JOY_BUTTON_B, "guard": AXIS_BASE+JOY_AXIS_TRIGGER_LEFT, "musou": JOY_BUTTON_RIGHT_SHOULDER,
+	"lock": JOY_BUTTON_RIGHT_STICK, "clear": JOY_BUTTON_LEFT_SHOULDER
 }
 const MENUS = {
 	"home": ["开始战役", "继续", "设置", "退出"],
 	"stage": MISSIONS + ["返回主菜单"],
 	"hero": NAMES + ["返回战役选择"],
-	"settings": ["画面品质", "整体音量", "摇杆死区", "战斗难度", "键位设置", "返回"],
+	"settings": ["画面品质", "整体音量", "摇杆死区", "键位设置", "返回"],
 	"pause": ["继续战斗", "设置", "重新挑战", "保存并返回主菜单"],
 	"win": ["下一战役", "再战一次", "战役选择", "返回主菜单"],
 	"lose": ["重新挑战", "战役选择", "返回主菜单"]
@@ -58,7 +58,7 @@ var clock := 0.0
 var finale := 0.0
 var reward := 0
 var data := {"xp": [0,0,0,0], "records": ["","","",""], "high": true, "volume": 7, "keys": DEFAULTS.duplicate(),
-	"pads": PAD_DEFAULTS.duplicate(), "deadzone": 0.22, "difficulty": 1, "last": -1, "general": 1, "forge": [0,0,0,0], "battle": {}}
+	"pads": PAD_DEFAULTS.duplicate(), "deadzone": 0.22, "last": -1, "general": 1, "forge": [0,0,0,0], "battle": {}}
 var migrated := false
 var keys: Dictionary
 var pads: Dictionary
@@ -138,18 +138,9 @@ func ensure_controls():
 		if int(data.pads.lock) == JOY_BUTTON_LEFT_SHOULDER and int(data.pads.clear) == JOY_BUTTON_BACK:
 			data.pads.lock = JOY_BUTTON_RIGHT_STICK
 			data.pads.clear = JOY_BUTTON_LEFT_SHOULDER
-	# 旧档空格闪避迁到 Shift，空出空格与手柄 A 给跳跃。
-	if int(data.keys.get("dodge",-1)) == KEY_SPACE and not data.keys.has("jump"):
-		data.keys.dodge = KEY_SHIFT
-		data.keys.jump = KEY_SPACE
-	if not data.pads.has("jump"):
-		data.pads.jump = JOY_BUTTON_A
 	if not data.has("deadzone") or typeof(data.deadzone) not in [TYPE_FLOAT,TYPE_INT]:
 		data.deadzone = 0.22
 	data.deadzone = clampf(float(data.deadzone),0.05,0.5)
-	if not data.has("difficulty") or typeof(data.difficulty) not in [TYPE_INT,TYPE_FLOAT]:
-		data.difficulty = 1
-	data.difficulty = clampi(int(data.difficulty),0,Battle.DIFF_NAMES.size()-1)
 	keys = data.keys
 	pads = data.pads
 
@@ -219,7 +210,7 @@ func level(i: int) -> int:
 	return mini(10,1+int(data.xp[i]/100.0))
 
 func _build(stage: int, who: int):
-	b = Battle.new(stage,who,level(who),data.forge[who],int(data.get("difficulty",1)))
+	b = Battle.new(stage,who,level(who),data.forge[who])
 	Build.apply(b,data)
 	if not headless:
 		if _world != stage:
@@ -364,10 +355,8 @@ func accept(direction := 1):
 					volume()
 				2:
 					data.deadzone = clampf(snappedf(data.deadzone+direction*0.05,0.05),0.05,0.5)
-				3:
-					data.difficulty = posmod(int(data.difficulty)+direction,Battle.DIFF_NAMES.size())
-				4: enter("bindings")
-				5: enter(back)
+				3: enter("bindings")
+				4: enter(back)
 			save_profile()
 		"bindings":
 			if selected == LABELS.size():
@@ -376,7 +365,7 @@ func accept(direction := 1):
 				ensure_controls()
 				save_profile()
 			elif selected == LABELS.size()+1:
-				enter("settings",4)
+				enter("settings",3)
 			else:
 				waiting = true
 
@@ -429,7 +418,7 @@ func key(code: int, pressed: bool):
 			data.forge[selected] = posmod(data.forge[selected]+(1 if code == KEY_RIGHT else -1),3)
 			save_profile()
 			music.fx("ui")
-		elif screen == "settings" and selected < 4 and code in [KEY_LEFT,KEY_RIGHT]:
+		elif screen == "settings" and selected < 3 and code in [KEY_LEFT,KEY_RIGHT]:
 			accept(1 if code == KEY_RIGHT else -1)
 
 func pad_button(code: int, pressed: bool):
@@ -464,7 +453,7 @@ func pad_button(code: int, pressed: bool):
 				data.forge[selected] = posmod(data.forge[selected]+(1 if code == JOY_BUTTON_DPAD_RIGHT else -1),3)
 				save_profile()
 				music.fx("ui")
-			elif screen == "settings" and selected < 4:
+			elif screen == "settings" and selected < 3:
 				accept(1 if code == JOY_BUTTON_DPAD_RIGHT else -1)
 
 func pad_axis(axis: int, value: float):

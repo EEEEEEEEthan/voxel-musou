@@ -90,10 +90,9 @@ func _menu_and_settings()->void:
 	tap(JOY_BUTTON_START)
 	check(game.screen=="home","Start 从设置返回")
 func _bindings()->void:
-	game.enter("settings",4)
+	game.enter("settings",3)
 	tap(JOY_BUTTON_A)
 	check(game.screen=="bindings","键位设置")
-	check(int(game.data.get("difficulty",1))>=0,"难度选项可读")
 	game.choose(4)
 	tap(JOY_BUTTON_A)
 	check(game.waiting,"等待重绑")
@@ -126,14 +125,6 @@ func _battle_actions()->void:
 		if b.action=="idle" and b.invincible<=0:
 			break
 	check(b.action=="idle","闪避后回闲置")
-	tap(JOY_BUTTON_A)
-	game._process(0.016)
-	check(b.air>0.0 or b.rise>0.0 or b.action=="jump","手柄 A 跳跃")
-	for i in 90:
-		game._process(0.05)
-		if b.grounded() and b.action=="idle":
-			break
-	check(game.pads.lock==JOY_BUTTON_RIGHT_STICK,"跳跃后 R3 锁定仍在")
 	var life:float=b.hp
 	var before:int=b.parries
 	joy_axis(JOY_AXIS_TRIGGER_LEFT,1.0)
@@ -210,18 +201,9 @@ func _keyboard_still_works()->void:
 	check(game.device=="keyboard" and game.selected==1,"键鼠提示可切回")
 	_boot_battle()
 	game.key(game.keys.light,true)
+	game._process(0.016)
 	game.key(game.keys.light,false)
-	game._process(0.016)
 	check(game.b.action=="light","键鼠轻攻未退化")
-	check(game.keys.jump==KEY_SPACE and game.pads.jump==JOY_BUTTON_A,"跳跃键位")
-	for i in 40:
-		game._process(0.05)
-		if game.b.action=="idle" and game.b.grounded():
-			break
-	game.key(game.keys.jump,true)
-	game.key(game.keys.jump,false)
-	game._process(0.016)
-	check(game.b.air>0.0 or game.b.rise>0.0 or game.b.action=="jump","键鼠跳跃")
 	game.key(KEY_ESCAPE,true)
 	game.key(KEY_ESCAPE,false)
 	check(game.screen=="pause","键盘暂停")

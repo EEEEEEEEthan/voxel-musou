@@ -138,13 +138,8 @@ func _menu():
 			text(value,x+324,y+47,23,c,true)
 		elif title and i == 1 and not dim:
 			text(g.MISSIONS[g.data.last],x+183,baseline-1,17,c)
-		elif mode == "settings" and i < 4:
-			var opt: String
-			match i:
-				0: opt = "精细" if g.data.high else "流畅"
-				1: opt = str(g.data.volume*10)+" %"
-				2: opt = str(roundi(g.data.deadzone*100))+" %"
-				_: opt = g.Battle.DIFF_NAMES[int(g.data.get("difficulty",1))]
+		elif mode == "settings" and i < 3:
+			var opt: String = ("精细" if g.data.high else "流畅") if i == 0 else (str(g.data.volume*10)+" %" if i == 1 else str(roundi(g.data.deadzone*100))+" %")
 			mid("‹   "+opt+"   ›",x+340,baseline,21,c)
 		elif mode == "bindings" and i < g.LABELS.size():
 			var wait_tip := "按下新按键…" if g.device == "gamepad" else "按下新键…"
@@ -165,9 +160,9 @@ func _menu():
 		text(g.Build.summary(g.data,g.general),783,605,18,WHITE,true)
 	if mode == "bindings":
 		if g.device == "gamepad":
-			text("左摇杆移动   ·   右摇杆镜头   ·   R3 锁定/解除   ·   A 跳跃   ·   长按轻重蓄力   ·   LT 格挡",87,663,15,MUTED)
+			text("左摇杆移动   ·   右摇杆镜头   ·   R3 锁定/解除   ·   LT 格挡   ·   键鼠输入切回键盘提示",87,663,15,MUTED)
 		else:
-			text("鼠标左 / 右键轻重攻   ·   空格跳跃   ·   长按蓄力   ·   中键锁定   ·   滚轮调距",87,663,15,MUTED)
+			text("鼠标左 / 右键轻重攻   ·   中键锁定   ·   滚轮调距   ·   手柄输入会切换提示",87,663,15,MUTED)
 	elif g.device == "gamepad":
 		text("↑ ↓  选择      A  确认"+("      B  返回" if not title else ""),88,668,17,MUTED)
 	else:
@@ -202,28 +197,15 @@ func _radar():
 	draw_arc(c,46,0,TAU,64,Color(WHITE,0.15),1,true)
 	var angle: float = game.camera.yaw
 	var origin := Vector2(b.player.x,b.player.z)
-	var zoom := 0.36
-	for i in range(0,b.units.size(),5):
+	for i in range(0,b.units.size(),3):
 		var u = b.units[i]
 		if u.hp <= 0:
 			continue
-		var d := (Vector2(u.pos.x,u.pos.z)-origin).rotated(angle)*zoom
+		var d := (Vector2(u.pos.x,u.pos.z)-origin).rotated(angle)*1.45
 		if d.length_squared() < 78*78:
 			draw_rect(Rect2(c+d,Vector2(3,3)),JADE if u.kind == 4 else Color("f4523a"))
-	for post in b.campaign.posts:
-		var d := (Vector2(post.pos.x,post.pos.z)-origin).rotated(angle)*zoom
-		if d.length_squared() >= 78*78:
-			continue
-		var tint := JADE if post.side > 0 else Color("f4523a")
-		draw_circle(c+d,5,tint)
-		if post.capture > 0.02:
-			draw_arc(c+d,7,-PI*0.5,-PI*0.5+TAU*post.capture,16,GOLD,2,true)
-	for pack in b.campaign.packs:
-		var d := (Vector2(pack.pos.x,pack.pos.z)-origin).rotated(angle)*zoom
-		if d.length_squared() < 78*78:
-			draw_rect(Rect2(c+d-Vector2(2,2),Vector2(4,4)),GOLD)
 	var p: Vector3 = b.goal()
-	var marker := (Vector2(p.x,p.z)-origin).rotated(angle)*zoom
+	var marker := (Vector2(p.x,p.z)-origin).rotated(angle)*1.45
 	draw_circle(c+marker.limit_length(76),6,GOLD)
 	draw_colored_polygon([c+Vector2(0,-9),c+Vector2(6,6),c+Vector2(0,3),c+Vector2(-6,6)],WHITE)
 	var north := c+Vector2.UP.rotated(angle)*92
@@ -264,26 +246,12 @@ func _hud():
 			sub = "[%s] 追击"%g.control_label("heavy")
 		elif b.blast>0:
 			sub = "无  双"
-		elif b.action == "air":
-			sub = "空  击"
-		elif b.action == "dive" or b.action == "land":
-			sub = "坠  击"
-		elif b.action == "charge":
-			sub = "蓄力 × %d"%maxi(1,b.charge_level)
 		elif b.combo > 0:
 			sub = "轻 × %d"%b.combo + ("   强" if b.action == "heavy" else "")
 		panel(35,171,218,75,PLATE)
 		panel(35,171,7,75,GOLD,3)
 		text(sub,60,196,16,JADE,true)
 		text(label,58,232,26,GOLD,true)
-	elif b.action == "charge" or b.charge_level > 0:
-		panel(35,171,218,75,PLATE)
-		panel(35,171,7,75,GOLD,3)
-		text("蓄  力",60,196,16,JADE,true)
-		text(["蓄势","充能","满盈"][clampi(b.charge_level-1,0,2)],58,232,26,GOLD,true)
-		for i in 3:
-			var lit: bool = i < b.charge_level
-			draw_rect(Rect2(58+i*42,248,34,8),GOLD if lit else Color(MUTED.r,MUTED.g,MUTED.b,0.45))
 	panel(33,44,394,68,PLATE)
 	panel(35,44,7,68,RED,3)
 	text(g.MISSIONS[mode],60,71,21,GOLD,true)
@@ -311,19 +279,10 @@ func _hud():
 				_target(post+Vector3.UP*5.5,("东鼓 · 断骑 " if east else "西旗 · 断箭 ")+str(dist)+"m",false)
 	if goal.distance_to(b.player)>5.8 and not (mode==1 and b.point==0):
 		_target(goal + Vector3.UP*3.6,"%d m"%ceili(goal.distance_to(b.player)),false)
-	for post in b.campaign.posts:
-		var dist: float = post.pos.distance_to(b.player)
-		if dist < 10.0 or dist > 140:
-			continue
-		var tag := ("我军 · " if post.side > 0 else "敌军 · ")+str(post.label)
-		if post.capture > 0.05:
-			tag += "  %d%%"%int(post.capture*100)
-		_target(post.pos+Vector3.UP*5.2,tag,false)
 	if b.lock >= 0:
 		_target(b.units[b.lock].pos+Vector3.UP*1.65,"",true)
 	_radar()
 	_threats()
-	_post_bar()
 	if b.banner_time > 0:
 		_triumph(b.milestone,b.banner_time)
 	var dialogue: String = b.campaign.dialogue
@@ -352,22 +311,6 @@ func _hud():
 	for i in range(4,g.LABELS.size()):
 		hints += g.control_label(g.DEFAULTS.keys()[i])+" "+g.LABELS[i]+"    "
 	mid(hints+("Start 暂停" if g.device == "gamepad" else "Esc 暂停"),640,697,15,WHITE,4)
-
-func _post_bar():
-	var b = game.b
-	var nearest: Dictionary = {}
-	var best := 64.0
-	for post in b.campaign.posts:
-		var d: float = post.pos.distance_to(b.player)
-		if d < best and (post.capture > 0.02 or d < 8.0):
-			best = d
-			nearest = post
-	if nearest.is_empty():
-		return
-	panel(460,108,360,34,PLATE)
-	var tint := JADE if nearest.side > 0 else Color("ed4739")
-	text(("我军阵地  " if nearest.side > 0 else "敌军阵地  ")+nearest.label,470,128,16,tint,true)
-	bar(470,134,340,8,clampf(nearest.capture,0,1),GOLD if nearest.side < 0 else JADE)
 
 func _threats():
 	var b = game.b
