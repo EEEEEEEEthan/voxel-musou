@@ -12,6 +12,7 @@ func _ready() -> void:
 	_squads()
 	_forts()
 	_escort()
+	_intercept()
 	_archers()
 	_spacing()
 	_riders()
@@ -364,6 +365,58 @@ func _escort()->void:
 	for i in 45:
 		b._follow(squad,0.05,i%6==0)
 	check(distance>recruit.pos.distance_to(player),"补员从原队位置赶到主角身边")
+func _intercept()->void:
+	var b:=Battle.new(0,1,1)
+	var land=b.campaign.terrain
+	for u in b.units:
+		u.hp=0
+	b.player=land.at(0,-267)
+	var guard_id:=b.escort.first+1
+	var guard:=b.units[guard_id]
+	var blocker:=b.units[2]
+	var other:=b.units[125]
+	var rear:=b.units[3]
+	for u in [guard,blocker,other,rear]:
+		u.hp=b.VITALITY[u.kind]
+		u.wait=0
+	guard.pos=land.at(0,-251)
+	blocker.pos=land.at(0,-252.4)
+	other.pos=land.at(1.65,-251)
+	rear.pos=land.at(18,-259)
+	guard.target=125
+	var initial:=blocker.hp
+	b._army(1.0/60)
+	check(guard.target==2 and guard.wind>0 and blocker.target==guard_id,"亲卫落后主角时与挡路的最近敌兵互相接战")
+	check(b.squads[b.escort.opponent].first!=b.squads[0].first,"贴身敌兵来自队伍目标之外")
+	var crossed:=false
+	for i in 36:
+		b._army(1.0/60)
+		crossed=crossed or guard.pos.z<blocker.pos.z
+	check(not crossed and blocker.hp<initial,"亲卫在敌阵前停下并实际造成伤害")
+	b._damage(blocker,blocker.hp,Vector3.ZERO,false)
+	for i in 4:
+		b._army(1.0/60)
+	check(guard.target==125,"击破后转向身旁的其他敌人")
+	b._damage(other,other.hp,Vector3.ZERO,false)
+	b._damage(rear,rear.hp,Vector3.ZERO,false)
+	var distance:=guard.pos.distance_to(b.player)
+	for i in 60:
+		b._army(1.0/60)
+	check(guard.target<0 and guard.pos.distance_to(b.player)<distance,"没有近敌时亲卫继续追赶主角")
+	var line:=b.squads.back() as Battle.Squad
+	var soldier:=b.units[line.first+1]
+	soldier.hp=b.VITALITY[soldier.kind]
+	soldier.pos=land.at(0,-251)
+	soldier.wait=0
+	blocker.hp=initial
+	blocker.pos=land.at(0,-252.4)
+	blocker.wait=0
+	b._orders()
+	line.marching=true
+	line.opponent=-1
+	b._contacts(b.CONTACT_STEP)
+	b._advance_squad(line,b.CONTACT_STEP,false)
+	check(soldier.target==2 and soldier.wind>0,"行军中的普通友军也优先攻击脚边的敌人")
 func _archers()->void:
 	var b:=Battle.new(0,1,1)
 	var squad:=b.squads[b.ENEMIES/b.SQUAD_SIZE-4]
@@ -400,8 +453,8 @@ func _spacing()->void:
 	var c:=b.units[2]
 	a.pos=b.player+Vector3.FORWARD*2
 	c.pos=a.pos
-	b._separate(a,1,0.1)
-	b._separate(c,2,0.1)
+	b._orders()
+	b._contacts(0.1)
 	check(c.pos.distance_to(a.pos)>0,"重叠单位必须分开")
 	for i in 30:
 		b.units[i].pos=b.player+Vector3.FORWARD*2

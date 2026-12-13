@@ -219,6 +219,7 @@ func _build(stage: int, who: int):
 	if not headless:
 		if _world != stage:
 			field.build(stage,data.high)
+			ui.prepare_map(b.campaign.terrain)
 			_world = stage
 		b.obstacles = field.obstacles
 		b.breached.connect(func():
@@ -606,7 +607,7 @@ func _process(delta: float):
 			b.view_planes=camera.get_frustum()
 		var count := ceili(dt * 60)
 		for i in count:
-			b.advance(dt/count,move,held,tapped)
+			b.advance(dt/count,move,held,tapped,i%2==1 or i+1==count)
 			tapped.clear()
 		music.duel(b.campaign.duel)
 		camera.follow(b,dt)

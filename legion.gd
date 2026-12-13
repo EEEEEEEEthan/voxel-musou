@@ -191,6 +191,16 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 	count.resize(models.size())
 	var cam := camera.position
 	var forward := -camera.basis.z
+	var right:=camera.basis.x
+	var up:=camera.basis.y
+	var slope:=tan(deg_to_rad(camera.fov)*0.5)
+	var size:=camera.get_viewport().get_visible_rect().size
+	var aspect:=size.x/maxf(size.y,1)
+	var vertical:=slope if camera.keep_aspect==Camera3D.KEEP_HEIGHT else slope/aspect
+	var horizontal:=vertical*aspect
+	var ray:=(cam-b.player).slide(Vector3.UP)
+	var side:=ray.normalized()
+	var boom:=cam.distance_squared_to(b.player)
 	var near_dist := 16*16 if high else 10*10
 	var horse_dist:=46*46 if high else 26*26
 	var index := 0
@@ -203,12 +213,11 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 		var offset := u.pos - cam
 		var d2 := offset.length_squared()
 		var depth := offset.dot(forward)
-		if depth < -2 or d2 < 6 or absf(offset.dot(camera.basis.x)) > 1.26*depth + 3:
+		if depth<-2 or d2<6 or depth>camera.far+3 or absf(offset.dot(right))>horizontal*depth+4 or absf(offset.dot(up))>vertical*depth+5:
 			continue
-		if d2 < 96 and u.pos.distance_squared_to(b.player) > 1 and camera.position.distance_squared_to(b.player) > d2:
-			var ray := (cam-b.player).slide(Vector3.UP)
+		if d2<96 and u.pos.distance_squared_to(b.player)>1 and boom>d2:
 			var a := (u.pos - b.player).slide(Vector3.UP)
-			if a.dot(ray) > 0 and absf(a.cross(ray.normalized()).y) < 1.25:
+			if a.dot(ray)>0 and absf(a.cross(side).y)<1.25:
 				continue
 		var detailed:=d2<(horse_dist if u.kind==3 else near_dist)
 		var id:=u.kind+(0 if detailed else 5)
@@ -252,7 +261,7 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 		var stature:=1.02 if u.elite else 0.91
 		models[id].set_instance_transform(count[id],Transform3D(basis.scaled_local(Vector3.ONE*stature),p))
 		count[id] += 1
-		if high or d2 < 20*20:
+		if d2<(58*58 if high else 20*20):
 			_shadow(foot,shadows,1.45 if u.kind == 3 else 1.0)
 			shadows += 1
 	visible_soldiers = 0

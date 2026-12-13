@@ -52,6 +52,11 @@ var _trail:=PackedFloat32Array()
 var _nav:=AStarGrid2D.new()
 var _revision:=-1
 var _steps:Dictionary[Vector4i,Vector3]={}
+var _guides:Dictionary[Vector4i,Vector3]={}
+var _ranks:Dictionary[Vector4i,Vector3]={}
+var _from:=Vector3.INF
+var _to:=Vector3.INF
+var _hint:=Vector3.ZERO
 var stage:int
 var opened:=0
 var walls:Array[AABB]=[]
@@ -445,8 +450,13 @@ func _add(x:float,z:float,w:float,d:float,h:float,door:=false,fort_id:=-1)->AABB
 				_cells[key]=[]
 			_cells[key].append([box,index])
 	return box
-func refresh_fort(index:int)->void:
+func _clear_routes()->void:
 	_steps.clear()
+	_guides.clear()
+	_ranks.clear()
+	_from=Vector3.INF
+func refresh_fort(index:int)->void:
+	_clear_routes()
 	if _revision<0:
 		return
 	var gate:=forts[index].gate
@@ -507,7 +517,7 @@ func prepare_routes()->void:
 			for z in range(floori(door.position.z)-1,ceili(door.end.z)+2):
 				for x in range(floori(door.position.x)-1,ceili(door.end.x)+2):
 					_nav.set_point_solid(Vector2i(x,z),not _free(x,z,0.72))
-		_steps.clear()
+		_clear_routes()
 		_revision=opened
 		return
 	_nav.region=Rect2i(-LIMIT,Z_MIN,LIMIT*2+1,Z_MAX-Z_MIN+1)
@@ -519,7 +529,7 @@ func prepare_routes()->void:
 			var cell:=Vector2i(x,z)
 			_nav.set_point_solid(cell,not _free(x,z,0.72))
 			_nav.set_point_weight_scale(cell,1.0 if trail_at(x,z)<=0 else 1.35)
-	_steps.clear()
+	_clear_routes()
 	_revision=opened
 func _cell(p:Vector3)->Vector2i:
 	var q:=Vector2(p.x,p.z)
@@ -536,6 +546,11 @@ func _cell(p:Vector3)->Vector2i:
 				result=other
 				best=d
 	return result
+func contact_open(p:Vector3,target:Vector3)->bool:
+	var mid:=(p+target)*0.5
+	if _cells.has(Vector2i(floori(mid.x/4),floori(mid.z/4))):
+		return clear_line(p,target)
+	return margin_at(mid.x,mid.z)>0
 func clear_line(p:Vector3,target:Vector3)->bool:
 	var count:=ceili(Vector2(target.x-p.x,target.z-p.z).length()/0.45)
 	for j in range(1,count):
@@ -544,31 +559,46 @@ func clear_line(p:Vector3,target:Vector3)->bool:
 			return false
 	return true
 func waypoint(p:Vector3,target:Vector3,guide:=false,formation:=false)->Vector3:
-	if p.distance_squared_to(target)<1.0 or (guide and (not formation or p.distance_squared_to(target)<625) and clear_line(p,target)):
-		return target
 	if _revision!=opened:
 		prepare_routes()
+	if guide and not formation:
+		if p==_from and target==_to:
+			return _hint
+		_hint=_route(p,target,true,false)
+		_from=p
+		_to=target
+		return _hint
+	return _route(p,target,guide,formation)
+func _route(p:Vector3,target:Vector3,guide:bool,formation:bool)->Vector3:
+	var dist:=p.distance_squared_to(target)
+	if dist<1.0 or (guide and dist<(625 if formation else 56*56) and clear_line(p,target)):
+		return target
 	var start:=_cell(p)
 	var end:=_cell(target)
 	if start==end or not _nav.is_in_boundsv(start) or not _nav.is_in_boundsv(end):
 		return target
 	var key:=Vector4i(start.x,start.y,end.x,end.y)
-	if not guide and _steps.has(key):
-		return _steps[key]
+	var cache:=_ranks if formation else (_guides if guide else _steps)
+	if cache.has(key):
+		var cached:Vector3=cache[key]
+		if not guide or clear_line(p,cached):
+			return cached
+	if _steps.size()+_guides.size()+_ranks.size()>8192:
+		_clear_routes()
 	var path:=_nav.get_id_path(start,end)
 	if path.size()<2:
-		if not guide or formation:
-			_steps[key]=at(start.x,start.y)
-			return _steps[key]
-		return target
-	if _steps.size()>8192:
-		_steps.clear()
+		cache[key]=at(start.x,start.y) if not guide or formation else target
+		return cache[key]
 	if guide:
-		var ahead:=mini(10,path.size()-1) if formation else path.size()-1
-		for i in range(ahead,0,-1):
+		var ahead:=mini(10 if formation else 48,path.size()-1)
+		var step:=1 if formation else 4
+		for i in range(ahead,0,-step):
 			var node:=at(path[i].x,path[i].y)
 			if clear_line(p,node):
+				cache[key]=node
 				return node
+		cache[key]=at(path[1].x,path[1].y)
+		return cache[key]
 	for i in range(path.size()-1):
 		var next:=path[i+1]
 		_steps[Vector4i(path[i].x,path[i].y,end.x,end.y)]=at(next.x,next.y)

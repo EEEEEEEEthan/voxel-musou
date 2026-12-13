@@ -20,6 +20,9 @@ var fade := GradientTexture2D.new()
 var transition: ImageTexture
 var transition_time := 0.0
 var _label_boxes:Array[Rect2]=[]
+var _chart_stage:=-1
+var _chart:ImageTexture
+var _circle:=PackedVector2Array()
 var _contour_stage:=-1
 var _contours:=PackedVector2Array()
 
@@ -350,24 +353,50 @@ func _map_strip(c:Vector2,a:Vector2,b:Vector2,r:float,tint:Color,extent:=80.0)->
 	if first!=last:
 		draw_line(first,last,tint,2*r)
 		draw_circle(last,r,tint)
-func _map_land(c:Vector2,origin:Vector2,angle:float,zoom:float,land,extent:=80.0)->void:
-	var offset:=(-origin).rotated(angle)*zoom
-	var transform:=Transform2D(angle,Vector2.ZERO).scaled(Vector2.ONE*zoom)
-	transform.origin=offset
+func prepare_map(land)->void:
+	if _chart_stage==land.stage:
+		return
+	_chart_stage=land.stage
+	_circle.resize(64)
+	for i in _circle.size():
+		_circle[i]=Vector2.UP.rotated(TAU*i/_circle.size())
+	var canvas:=Image.create(land.WIDTH,land.WIDTH,false,Image.FORMAT_RGBA8)
+	var base:=Vector2i(land.OX,land.OZ)
 	if land.stage==3:
-		for x in range(-land.LIMIT,land.LIMIT,3):
-			var a:=Vector2(x,land.river_z(x))
-			var b:=Vector2(x+3,land.river_z(x+3))
-			_map_strip(c,transform*a,transform*b,5*zoom,Color("30647a"),extent)
+		for x in range(-land.LIMIT,land.LIMIT+1):
+			var z:=roundi(land.river_z(x))
+			canvas.fill_rect(Rect2i(base+Vector2i(x,z-6),Vector2i(1,13)),Color("30647a"))
 	for layer in 2:
 		for i in land.lanes.size():
 			var line:Vector4=land.lanes[i]
-			var a:=transform*Vector2(line.x,line.y)
-			var b:=transform*Vector2(line.z,line.w)
+			var a:=Vector2(line.x,line.y)
+			var b:=Vector2(line.z,line.w)
 			if layer==1 and a==b:
 				continue
-			var radius:float=land.widths[i]*zoom if layer==0 else 1.1
-			_map_strip(c,a,b,radius,Color("635845") if layer==0 else Color("a28e65"),extent)
+			var r:=roundi(land.widths[i]) if layer==0 else 1
+			var tint:=Color("635845") if layer==0 else Color("a28e65")
+			var count:=ceili(a.distance_to(b)/maxf(1,r*0.25))
+			for j in count+1:
+				var center:=base+Vector2i(a.lerp(b,float(j)/maxi(1,count)).round())
+				for dz in range(-r,r+1):
+					var span:=roundi(sqrt(r*r-dz*dz))
+					canvas.fill_rect(Rect2i(center+Vector2i(-span,dz),Vector2i(span*2+1,1)),tint)
+	_chart=ImageTexture.create_from_image(canvas)
+func _map_land(c:Vector2,origin:Vector2,angle:float,zoom:float,land,extent:=80.0)->void:
+	prepare_map(land)
+	var offset:=(-origin).rotated(angle)*zoom
+	var transform:=Transform2D(angle,offset).scaled_local(Vector2.ONE*zoom)
+	var base:=Vector2(land.OX+0.5,land.OZ+0.5)
+	var to_uv:=transform.affine_inverse()
+	var vertices:=PackedVector2Array()
+	var uvs:=PackedVector2Array()
+	vertices.resize(_circle.size())
+	uvs.resize(_circle.size())
+	for i in _circle.size():
+		var point:=_circle[i]*extent
+		vertices[i]=c+point
+		uvs[i]=(to_uv*point+base)/land.WIDTH
+	draw_polygon(vertices,PackedColorArray([Color.WHITE]),uvs,_chart)
 	for wall:AABB in land.walls:
 		var q:=wall.get_center()
 		var half:=Vector2(wall.size.x*0.5,0)
