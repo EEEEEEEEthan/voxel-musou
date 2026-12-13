@@ -413,14 +413,14 @@ func _blade(a: Bake, s: int) -> void:
 			a.b(GOLD,0,1.486,0,0.224,0.224,0.214,PI/4)
 
 # 每类每档只生成一次，包含坐骑在内均可直接作为 MultiMesh 的原型。
-static func troop(kind: int, far: bool) -> Mesh:
-	var id := kind + (5 if far else 0)
+static func troop(kind:int,far:bool,escort:=false)->Mesh:
+	var id:=kind+(5 if far else 0)+(10 if escort else 0)
 	if _troops.has(id):
 		return _troops[id]
 	var a := Bake.new()
 	var ally := kind == 4
-	var cloth := 0x167dc1 if ally else 0xba192e
-	var accent := 0x38f7ee if ally else 0xff4531
+	var cloth:=0x147778 if escort else (0x167dc1 if ally else 0xba192e)
+	var accent:=GOLD if escort else (0x38f7ee if ally else 0xff4531)
 	var iron := 0x183555 if ally else 0x2e2331
 	var skin := 0xe79657
 	var horse := kind == 3
@@ -488,6 +488,12 @@ static func troop(kind: int, far: bool) -> Mesh:
 			a.b(BRONZE, -0.409, 1.082, -0.329, 0.293, 0.068, 0.115)
 			a.b(STEEL, -0.485, 1.441, -0.329, 0.128, 0.713, 0.065, 0.214)
 			a.b(EDGE, -0.554, 1.407, -0.329, 0.049, 0.701, 0.071, 0.214)
+	if escort:
+		a.b(GOLD,0,1.61,0,0.61,0.085,0.57)
+		a.b(GOLD,0,1.91,0.23,0.164,0.19,0.46)
+		a.b(cloth,0,1.09,0.29,0.76,0.93,0.11)
+		a.b(GOLD,0,1.1,0.36,0.33,0.33,0.06,PI/4)
+		a.b(iron,0,1.1,0.4,0.18,0.18,0.06,PI/4)
 	_troops[id] = a.mesh()
 	return _troops[id]
 

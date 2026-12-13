@@ -121,11 +121,21 @@ func follow(b: Battle, dt: float):
 	_focus_pull = _focus_pull.lerp(pull,1-exp(-17*dt))
 	var desired := Vector3(lateral, high, distance).rotated(Vector3.RIGHT,-tilt)
 	desired = desired.lerp(Vector3(-4.5,13.0,15.5),wide)
+	var fanfare:=0.0
+	if b.celebration>0:
+		var phase:=1.0-b.celebration/b.FANFARE
+		fanfare=smoothstep(0,0.31,phase)*(1-smoothstep(0.63,1,phase))
+		var sweep:=Vector3(0,19.0,15.5).rotated(Vector3.UP,lerpf(-0.82,0.84,phase))
+		desired=desired.lerp(sweep,fanfare)
+		lens+=6*fanfare
 	_offset = _offset.lerp(desired,1-exp(-12*dt)) if not _offset.is_zero_approx() else desired
 	var pivot := center + Vector3.UP*1.52
 	var look := pivot + forward*(1.1+wide*17) + side*0.34 + _focus_pull
 	if locked:
 		look += aim.limit_length(6)*0.28
+	if fanfare>0:
+		var flag:Vector3=b.campaign.terrain.forts[b.claimed].flag
+		look=look.lerp(flag+Vector3.UP*2.5,fanfare)
 	var camera_pos := pivot + _offset.rotated(Vector3.UP,yaw)
 	camera_pos.y = maxf(camera_pos.y,b.campaign.terrain.height(camera_pos)+0.66)
 	camera_pos += side*kick*sin(kick*9)*0.11

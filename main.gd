@@ -282,6 +282,8 @@ func start(resume := false):
 	camera.begin(b,resume)
 	finale = 0
 	enter("battle")
+	if not resume:
+		b.message("破砦门，入旗圈 · 夺下敌砦可持续派出我军")
 	checkpoint()
 
 func choices() -> Array:

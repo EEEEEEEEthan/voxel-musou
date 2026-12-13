@@ -51,6 +51,8 @@ func build(b: Battle):
 		var white := Actors.troop(i,false).duplicate() as ArrayMesh
 		white.surface_set_material(0,_hit_material)
 		models.append(_batch(white,Battle.UNIT_CAP))
+	models.append(_batch(Actors.troop(4,false,true),Battle.ESCORT_SIZE))
+	models.append(_batch(Actors.troop(4,true,true),Battle.ESCORT_SIZE))
 	hero = Actors.new()
 	enemy = Actors.new()
 	add_child(hero)
@@ -190,6 +192,8 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 			if a.dot(ray) > 0 and absf(a.cross(ray.normalized()).y) < 1.25:
 				continue
 		var id := u.kind + (0 if d2 < near_dist else 5)
+		if index>b.escort.first and index<=b.escort.first+b.escort.size:
+			id=15 if d2<near_dist else 16
 		if u.flash > 0 and end_time < 0.11 and d2 < 23*23:
 			id = u.kind+10
 		var p := u.pos
@@ -237,15 +241,17 @@ func _standards(t:float,camera:Camera3D)->void:
 		if group.alive<4 or group.center.distance_squared_to(sim.player)<81:
 			continue
 		var leader:=group.first
-		while leader<group.first+Battle.SQUAD_SIZE and sim.units[leader].hp<=0:
+		while leader<group.first+group.size and sim.units[leader].hp<=0:
 			leader+=1
-		if leader==group.first+Battle.SQUAD_SIZE:
+		if leader==group.first+group.size:
 			continue
 		var u:=sim.units[leader]
 		if u.launch>0 or not camera.is_position_in_frustum(u.pos+Vector3.UP*2):
 			continue
 		var p:=u.pos-group.facing*0.28
-		var tint:=Color("197786") if group.ally else Color("901e1f")
+		var tint:=Color("197786") if group.ally else (Color("782162") if group.archers else Color("901e1f"))
+		if group==sim.escort:
+			tint=JADE
 		var wave:=t*4.2+group.first
 		var basis:=Basis(Vector3.UP,0.42+sin(wave)*0.12)
 		standards.set_instance_transform(n,Transform3D(basis.scaled_local(Vector3(0.084,2.8,0.084)),p+Vector3.UP*2.04))

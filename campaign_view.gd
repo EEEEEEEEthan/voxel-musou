@@ -15,8 +15,8 @@ var _count:=0
 var _marks:=0
 func build(terrain)->void:
 	_terrain=terrain
-	_props=_batch(320,false)
-	_runes=_batch(240,true)
+	_props=_batch(768,false)
+	_runes=_batch(1536,true)
 func _batch(capacity:int,glow:bool)->MultiMesh:
 	var material:=StandardMaterial3D.new()
 	material.vertex_color_use_as_albedo=true
@@ -32,7 +32,7 @@ func _batch(capacity:int,glow:bool)->MultiMesh:
 	var node:=MultiMeshInstance3D.new()
 	node.multimesh=out
 	node.material_override=material
-	if _terrain.stage==0 and not glow:
+	if not glow:
 		# 冲车和旗杆是可穿行的动态道具。只镂空从摄影机到主角的遮挡部分。
 		_screen=ShaderMaterial.new()
 		_screen.shader=Shader.new()
@@ -91,14 +91,14 @@ func sync(b,t:float)->void:
 					_standard(c.wing(false),RED,t)
 					_ring(c.wing(false),4.4,c.beacon/c.WING_POWER,22,GOLD)
 				if b.point==2:
-					var stores:Vector3=_terrain.at(c.flank*42,-106)
+					var stores:Vector3=_terrain.at(c.flank*94,-241)
 					for j in 6:
 						var x:=float(j%3-1)*1.52
 						var y:=0.67+floorf(j/3.0)*1.32
 						_box(stores,x,y,0,1.46,1.24,1.53,WOOD)
 						_box(stores,x,y,0,0.44,1.33,1.65,BRASS if j%2==0 else RED)
 				if b.point==3:
-					_standard(_terrain.at(-8,-59),RED,t)
+					_standard(_terrain.at(-15,-118),RED,t)
 			if c.duel:
 				_ring(c.arena,11.2,0.0,72,GOLD)
 				if c.warning>0:
@@ -133,6 +133,13 @@ func sync(b,t:float)->void:
 		for side in [-1,1]:
 			_light(marker+Vector3.RIGHT*side*0.32,Vector3(0.85,0.21,0.24),GOLD,Basis(Vector3.BACK,side*0.65))
 		_light(marker+Vector3.UP*0.85,Vector3(0.55,0.55,0.2),CREAM,Basis(Vector3.BACK,PI*0.25))
+	for i in c.terrain.forts.size():
+		var fort=c.terrain.forts[i]
+		_fort(fort,t)
+		if b.celebration>0 and b.claimed==i:
+			_victory(fort.flag,1.0-b.celebration/b.FANFARE)
+	for wave in b.volleys:
+		_arrow_rain(wave,1.0-wave[2]/b.VOLLEY_TIME,b.VOLLEY_RADIUS)
 	_props.visible_instance_count=_count
 	_runes.visible_instance_count=_marks
 func _cliff_volley(c)->void:
@@ -271,3 +278,72 @@ func _raid(b,t:float)->void:
 		var back:Vector3=b.player-b.face*0.51
 		_box(back,1.5*b.face.z*0.15,1.36,0,0.62,0.75,0.58,Color("edf0e8"))
 		_box(back,1.5*b.face.z*0.15,1.37,0,0.65,0.19,0.62,RED)
+func _fort(fort,t:float)->void:
+	var p:Vector3=fort.gate
+	var cloth:=Color("128cc9") if fort.ally else RED
+	var light:=JADE if fort.ally else GOLD
+	var flag:Vector3=fort.flag
+	_standard(flag,cloth,t)
+	_ring(flag,4,fort.capture,28,JADE if fort.ally else FIRE)
+	for side in [-1,1]:
+		var pole:=p+Vector3(side*5.3,5.6,0)
+		_box(pole,0,1.95,0,0.13,4.8,0.13,INK)
+		for j in 9:
+			var sway:=sin(t*4-j*0.54)*0.045*j
+			_box(pole,side*(0.17+j*0.33),3.15-j*0.035,sway,0.36,1.8-0.06*j,0.16,GOLD if j==1 else cloth)
+		_light(pole+Vector3.UP*4.42,Vector3(0.33,0.33,0.33),light,Basis(Vector3.BACK,0.78))
+		_box(p,side*2.8,5.02,1.03,1.15,0.88,0.12,cloth)
+	_light(p+Vector3(0,5.14,1.42),Vector3(0.65,0.65,0.16),light,Basis(Vector3.BACK,PI/4))
+	if fort.sortie>0:
+		var pulse:=fmod(fort.sortie,1.0)
+		_ring(flag,2+(1-pulse)*6,0,18,JADE if fort.ally else FIRE)
+	if fort.hp>0:
+		var lift:=2.05*smoothstep(0,0.42,fort.sortie)*smoothstep(0,0.42,5-fort.sortie)
+		if lift>0.5:
+			for j in 9:
+				_light(p+Vector3(j*0.84-3.36,0.2,0.74),Vector3(0.58,0.13,0.21),FIRE)
+		for side in [-1,1]:
+			for j in 6:
+				var x:float=side*(0.34+0.66*j)
+				var crack:float=0.38 if (j==1 or j==4) and fort.hp<fort.MAX_HP*0.55 else 0
+				_box(p,x,2.2+lift,0,0.64,4.4-crack,0.84,WOOD if j%2 else Color("803921"))
+				for y in [1.32,3.35]:
+					_box(p,x,y+lift,0.62,0.14,0.14,0.13,GOLD)
+			for y in [0.37,1.32,3.35,4.12]:
+				_box(p,side*2,y+lift,0.49,3.95,0.27,0.18,INK)
+			_box(p,side*2,2.28+lift,0.57,4.03,0.26,0.18,BRASS,Basis(Vector3.BACK,side*0.49))
+			_box(p,side*0.5,2.12+lift,0.75,0.57,0.57,0.22,GOLD,Basis(Vector3.BACK,PI/4))
+	elif fort.smash>0:
+		var phase:float=1-fort.smash/0.7
+		for i in 32:
+			var axis:=Vector3(cos(i*2.4),0,sin(i*2.4))
+			var offset:=axis*phase*(2+i%6)+Vector3.UP*(1.3+sin(phase*PI)*(2+i%4)-phase*2.2)
+			_box(p+offset,0,0,0,0.24,1.3,0.31,WOOD if i%4 else GOLD,Basis(axis,phase*(4+i%8)))
+func _victory(p:Vector3,f:float)->void:
+	for j in 3:
+		var phase:=clampf((f-j*0.115)*1.6,0,1)
+		if phase>0 and phase<1:
+			_ring(p,1+14*(1-pow(1-phase,2)),0,48,JADE if j==1 else GOLD)
+	for i in 128:
+		var phase:=clampf(f*1.34-(i%17)*0.02,0,1)
+		var axis:=Vector3.RIGHT.rotated(Vector3.UP,i*2.4+phase*0.87)
+		var offset:=axis*phase*(4+i%11)+Vector3.UP*sin(PI*phase)*(5+i%10)
+		var size:=Vector3(0.14,0.66,0.1)*sin(phase*PI)
+		_light(p+offset,size,JADE if i%3==0 else GOLD,Basis(axis,phase*4.4))
+func _arrow_rain(wave:Array,f:float,radius:float)->void:
+	var origins:PackedVector3Array=wave[0]
+	var target:Vector3=wave[1]
+	_ring(target,radius,0,40,FIRE)
+	_ring(target,radius*(1-f),0,24,GOLD)
+	for j in origins.size():
+		var start:=origins[j]
+		var end:=target+Vector3.RIGHT.rotated(Vector3.UP,j*2.4)*radius*sqrt(float(j)/origins.size())
+		end.y=_terrain.height(end)
+		var u:=clampf(f*1.12-(j%6)*0.024,0,1)
+		var lift:=maxf(30,start.distance_to(end)*1.12)+j%5
+		var point:=start.lerp(end,u)+Vector3.UP*lift*u*(1-u)
+		var dir:=(end-start+Vector3.UP*lift*(1-2*u)).normalized()
+		var basis:=Basis.looking_at(dir)
+		_light(point-dir*1.44,Vector3(0.048,0.048,2.9),GOLD,basis)
+		_light(point,Vector3(0.12,0.12,0.58),CREAM,basis)
+		_light(point+dir*0.37,Vector3(0.15,0.15,0.24),FIRE,basis)

@@ -12,6 +12,7 @@ func _ready()->void:
 			field.tick(0,0,b)
 		_check_land(b,c)
 		_check_route(b,c,field)
+		_check_forts(b,c)
 		if stage<2:
 			_check_hazards(stage,field)
 	field.free()
@@ -23,6 +24,8 @@ func _check_land(b,c)->void:
 	var lowest:float=b.player.y
 	for u in b.units:
 		assert(is_equal_approx(u.pos.y,land.height(u.pos)),"部署时单位应贴合脚下地形")
+		for fort in land.forts:
+			assert(absf(u.pos.x-fort.flag.x)>11 or absf(u.pos.z-fort.flag.z)>10,"开战时野战编队不能卡在"+fort.title)
 		highest=maxf(highest,u.pos.y)
 		lowest=minf(lowest,u.pos.y)
 	assert(highest>lowest,"阵地应存在高差")
@@ -103,7 +106,7 @@ func _check_route(b,c,field)->void:
 			attacks+=1
 		c.tick(b,step)
 		stuck=stuck+1 if b.player.is_equal_approx(old) and b.point==prev else 0
-		if stuck>100 or marched>2200:
+		if stuck>100 or marched>c.terrain.WIDTH*(c.RAIDS.size()*2 if b.stage==3 else 5):
 			assert(false,"目标路线阻塞：%s，位置 %s，目标 %s"%[c.objective,b.player,c.goal(b)])
 			return
 	assert(c.terrain.opened==c.terrain.doors.size(),"结束时所有关门均应可通行")
@@ -164,3 +167,24 @@ func _check_hazards(stage:int,field)->void:
 		c.strike(b,c.WING_POWER*2,5)
 		c.tick(b,0.1)
 		assert(c.drum>=c.WING_POWER and c.rock_time<0)
+func _check_forts(b,c)->void:
+	var land=c.terrain
+	var spawn:Vector3=land.at(0,9)
+	for i in land.forts.size():
+		var fort=land.forts[i]
+		var approach:Vector3=fort.gate+Vector3.BACK*2
+		var closed=land.waypoint(approach,fort.flag,true,true)
+		assert(closed.distance_to(approach)<1 and land.blocked(fort.gate+Vector3.UP),"破门前不可绕入"+fort.title)
+		var cursor:=spawn
+		for j in land.WIDTH:
+			var next:Vector3=land.waypoint(cursor,approach,true,true)
+			if next.distance_to(cursor)<0.1:
+				break
+			cursor=next
+			if cursor.distance_to(approach)<1:
+				break
+		assert(cursor.distance_to(approach)<1,"通往砦门的路线阻塞"+fort.title)
+		b.player=approach
+		b.face=Vector3.FORWARD
+		assert(b.break_gate(fort.MAX_HP,5) and land.clear_line(b.player,fort.flag),"砦门破坏后应放行"+fort.title)
+		assert(not land.blocked(fort.gate+Vector3.UP),"砦门残留碰撞"+fort.title)

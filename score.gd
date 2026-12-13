@@ -11,6 +11,7 @@ var _score:=AudioStreamSynchronized.new()
 var _army:AudioStreamPlayer
 var _camp:AudioStreamPlayer
 var _ending:AudioStreamPlayer
+var _voice:AudioStreamPlayer
 var _codas:Dictionary[String,AudioStreamOggVorbis]={}
 var _combat:=false
 var _duel:=false
@@ -46,6 +47,8 @@ func _ready()->void:
 	_army=_player(_score)
 	_camp=_player(_track("camp",true))
 	_ending=_player(null)
+	_voice=_player(_track("capture",false))
+	_voice.volume_db=-0.5
 	for key in ["win","lose"]:
 		_codas[key]=_track(key,false)
 	_camp.play()
@@ -97,6 +100,8 @@ func _process(delta:float)->void:
 	var coda:=_ending.playing and not _combat
 	var camp:=not _combat and (not coda or _ending.get_playback_position()>_ending.stream.get_length()-2.2)
 	_fade(_camp,camp,delta,1.2,0.31)
+	if _voice.playing:
+		_duck=0.73
 	_fade(_army,_combat,delta,0.17,0.24)
 	_fade(_ending,coda,delta,0.16,0.29)
 	if _combat:
@@ -159,6 +164,20 @@ func fx(event:String)->void:
 			_ending.play()
 		"hurt":_play("impact",-4,0.57*p)
 		"block":_play("clang",-7,0.78*p)
+		"capture":
+			_duck=0.73
+			_army.volume_linear=minf(_army.volume_linear,0.27)
+			_play("gong",-6,1.24)
+			_play("drum",-4,0.71)
+			_voice.play()
+		"volley":
+			_play("twang",-3,0.72)
+			_play("twang",-5,1.26)
+			_play("wind",-3,0.72)
+		"rally":_play("drum",-6,1.2)
+		"breach":
+			_play("impact",-1,0.54)
+			_play("rim",-6,0.66)
 		"bow":
 			_play("twang",-6,p)
 			_play("wind",-11,1.8)

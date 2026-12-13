@@ -19,6 +19,7 @@ var game
 var fade := GradientTexture2D.new()
 var transition: ImageTexture
 var transition_time := 0.0
+var _label_boxes:Array[Rect2]=[]
 var _contour_stage:=-1
 var _contours:=PackedVector2Array()
 
@@ -180,7 +181,7 @@ func _summary():
 	text(game.MISSIONS[b.stage]+"    /    "+game.NAMES[b.hero],88,181,23,WHITE,true)
 	text("斩杀   %d       连击   %d       用时   %d 秒"%[b.kills,b.record,b.play_time],88,224,18)
 	var status := "后营失守" if b.camp_lost else ("溃退" if b.routed else "接战中")
-	text("友军   %d / 96    ·    %s"%[b.friends,status],88,259,18,MUTED)
+	text("友军   %d 人    ·    %s"%[b.friends,status],88,259,18,MUTED)
 	text("弹反 %d    精闪 %d"%[b.parries,b.perfects],316,259,17,GOLD)
 	if b.result == "win":
 		text("战功  +%d    /    Lv. %d"%[game.reward,game.level(b.hero)],88,302,22,GOLD,true)
@@ -212,13 +213,25 @@ func _contour_map(land,bounds:Rect2,shift:Vector2,zoom:float)->void:
 		draw_set_transform(shift,0,Vector2.ONE*zoom)
 		draw_multiline(_contours,Color(MUTED,0.13))
 		draw_set_transform(Vector2.ZERO)
-func _map_label(pos:Vector2,label:String,side:float)->void:
-	var p:=pos+Vector2(side*26,-19)
-	draw_line(pos,p,Color(WHITE,0.72),1.2,true)
-	draw_circle(pos,3,WHITE)
+func _map_label(pos:Vector2,label:String,side:float,tint:=WHITE)->void:
 	var width:=bold.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x
-	text(label,p.x+5 if side>0 else p.x-width-5,p.y+5,15,WHITE,true,3)
+	var p:=pos+Vector2(side*26,-19)
+	for offset in [-19,18,-43,42,-67,66]:
+		p.y=pos.y+offset
+		var rect:=Rect2(p+Vector2(5 if side>0 else -width-5,-13),Vector2(width,20))
+		var overlaps:=false
+		for box_rect in _label_boxes:
+			if box_rect.intersects(rect.grow(3)):
+				overlaps=true
+				break
+		if not overlaps:
+			_label_boxes.append(rect)
+			break
+	draw_line(pos,p,Color(tint,0.72),1.2,true)
+	draw_circle(pos,3,tint)
+	text(label,p.x+5 if side>0 else p.x-width-5,p.y+5,15,tint,true,3)
 func _battle_map()->void:
+	_label_boxes.clear()
 	var b=game.b
 	var land=b.campaign.terrain
 	var rect:=Rect2(size*Vector2(0.448,0.063),size*Vector2(0.505,0.87))
@@ -244,6 +257,11 @@ func _battle_map()->void:
 		draw_line(Vector2(left,y),Vector2(right,y),Color(MUTED,0.07))
 	_contour_map(land,bounds,shift,zoom)
 	_map_land(center,bounds.get_center(),0,zoom,land,area.size.x)
+	var player:=shift+Vector2(b.player.x,b.player.z)*zoom
+	_label_boxes.append(Rect2(player-Vector2.ONE*13,Vector2.ONE*26))
+	for fort in land.forts:
+		var pos:=shift+Vector2(fort.flag.x,fort.flag.z)*zoom
+		_label_boxes.append(Rect2(pos-Vector2.ONE*9,Vector2.ONE*18))
 	var allies:=0
 	var enemies:=0
 	var fighting:=0
@@ -252,7 +270,7 @@ func _battle_map()->void:
 			continue
 		var pos:=shift+Vector2(squad.center.x,squad.center.z)*zoom
 		var tint:=JADE if squad.ally else Color("e86b50")
-		var radius:float=2.0+2.1*float(squad.alive)/b.SQUAD_SIZE
+		var radius:float=2.0+2.1*float(squad.alive)/squad.size
 		if squad.ally:
 			allies+=1
 		else:
@@ -268,19 +286,25 @@ func _battle_map()->void:
 	match b.stage:
 		0:
 			_map_label(shift+Vector2(-19,-18)*zoom,"西坡烽台",-1)
-			_map_label(shift+Vector2(0,-132)*zoom,"汜水关",1)
+			_map_label(shift+Vector2(0,-292)*zoom,"汜水关",1)
 			_map_label(shift+Vector2(land.road_x(b.campaign.ram_z),b.campaign.ram_z)*zoom,"冲车",1)
 		1:
-			_map_label(shift+Vector2(-44,-46)*zoom,"西营号旗" if b.campaign.beacon<b.campaign.WING_POWER else "西营已破",-1)
+			_map_label(shift+Vector2(-86,-94)*zoom,"西营号旗" if b.campaign.beacon<b.campaign.WING_POWER else "西营已破",-1)
 			_map_label(shift+Vector2(19,-19)*zoom,"东岭战鼓" if b.campaign.drum<b.campaign.WING_POWER else "东岭已破",1)
-			_map_label(shift+Vector2(0,-94)*zoom,"雪谷",1)
+			_map_label(shift+Vector2(0,-211)*zoom,"雪谷",1)
 		2:
 			for i in land.PASSES.size():
 				_map_label(shift+land.PASSES[i]*zoom,b.campaign.STATIONS[[0,1,3,4,5][i]],1 if i%2 else -1)
 		3:
 			for i in land.BRIDGES.size():
 				_map_label(shift+Vector2(land.BRIDGES[i],land.FORD_Z)*zoom,["西桥","中桥","东桥"][i],-1 if i==0 else 1)
-	var player:=shift+Vector2(b.player.x,b.player.z)*zoom
+	for fort in land.forts:
+		var pos:=shift+Vector2(fort.flag.x,fort.flag.z)*zoom
+		var tint:=JADE if fort.ally else Color("ff9770")
+		var side:float=1 if fort.flag.x>=0 else -1
+		var label:String=fort.title+(" · 我军" if fort.ally else (" · 破门" if fort.hp>0 else " · 夺旗"))
+		_map_label(pos,label,side,tint)
+		_fort_icon(pos,tint)
 	var target:Vector3=b.campaign.destination(b)
 	var goal:=shift+Vector2(target.x,target.z)*zoom
 	var cursor:Vector3=b.player
@@ -331,7 +355,7 @@ func _map_land(c:Vector2,origin:Vector2,angle:float,zoom:float,land,extent:=80.0
 	var transform:=Transform2D(angle,Vector2.ZERO).scaled(Vector2.ONE*zoom)
 	transform.origin=offset
 	if land.stage==3:
-		for x in range(-78,78,3):
+		for x in range(-land.LIMIT,land.LIMIT,3):
 			var a:=Vector2(x,land.river_z(x))
 			var b:=Vector2(x+3,land.river_z(x+3))
 			_map_strip(c,transform*a,transform*b,5*zoom,Color("30647a"),extent)
@@ -371,9 +395,20 @@ func _radar():
 		var d:=(Vector2(group.center.x,group.center.z)-origin).rotated(angle)*0.81
 		if d.length_squared()<77*77:
 			var tint:=JADE if group.ally else Color("f4523a")
+			if group==b.escort:
+				draw_arc(c+d,4.4,0,TAU,16,GOLD,1.2,true)
 			draw_circle(c+d,1.9,tint)
 			if group.opponent>=0 and not group.marching:
 				draw_arc(c+d,3.5,0,TAU,10,GOLD,0.7)
+	for fort in b.campaign.terrain.forts:
+		var site:=(Vector2(fort.flag.x,fort.flag.z)-origin).rotated(angle)*0.81
+		if site.length()<76:
+			_fort_icon(c+site,JADE if fort.ally else Color("ff8062"))
+	for wave in b.volleys:
+		var aim:Vector3=wave[1]
+		var d:=(Vector2(aim.x,aim.z)-origin).rotated(angle)*0.81
+		if d.length()<73:
+			draw_arc(c+d,b.VOLLEY_RADIUS*0.81,0,TAU,24,Color("ff5629"),2,true)
 	var campaign=b.campaign
 	if b.stage==1 and campaign.rock_time>=0 and campaign.rock_time<campaign.ROCK_DELAY+campaign.ROCK_TRAVEL:
 		var rock:Vector3=campaign.rock_position(campaign.rock_time)
@@ -416,10 +451,81 @@ func _target(p: Vector3, caption: String, locked: bool):
 		draw_polyline(diamond,INK,6)
 		draw_polyline(diamond,GOLD,3)
 
+func _fort_icon(p:Vector2,tint:Color)->void:
+	draw_circle(p,8,INK)
+	draw_rect(Rect2(p-Vector2(5,3),Vector2(10,8)),tint)
+	for j in 3:
+		draw_rect(Rect2(p+Vector2(-5+4*j,-5),Vector2(2,3)),tint)
+	draw_rect(Rect2(p+Vector2(-2,1),Vector2(4,4)),INK)
+func _strongholds(b)->bool:
+	var closest
+	var best:=46.0
+	for fort in b.campaign.terrain.forts:
+		var distance:float=b.player.distance_to(fort.gate)
+		if distance<best and fort.station<=b.campaign.terrain.opened:
+			closest=fort
+			best=distance
+	for wave in b.volleys:
+		if b.player.distance_squared_to(wave[1])<13*13:
+			mid("弓阵齐射  ·  离开红圈",size.x*0.5,size.y*0.29,22,GOLD,5)
+			break
+	if not closest:
+		return false
+	var fort=closest
+	var tint:=JADE if fort.ally else Color("ff9676")
+	var ratio:float=fort.capture
+	var title:String=fort.title
+	var next:String="我军" if fort.ally else "敌军"
+	if fort.hp>0:
+		ratio=fort.hp/fort.MAX_HP
+		title+="  ·  击破砦门  %d%%"%ceili(100*ratio)
+	elif not fort.ally:
+		title+="  ·  站入旗圈  %d%%"%floori(100*ratio)
+		tint=GOLD
+	else:
+		title+="  ·  我军驻守"
+	var origin:=size*Vector2(0.03,0.365)
+	var width:=size.x*0.224
+	var height:=size.y*0.108
+	panel(origin.x,origin.y,width,height,PLATE)
+	panel(origin.x,origin.y,7,height,tint,3)
+	text(title,origin.x+20,origin.y+25,18,tint,true)
+	bar(origin.x+20,origin.y+33,width-44,10,ratio,tint)
+	var timer:String="正在出兵" if fort.sortie>0 else "%d 秒后出兵"%ceili(fort.timer)
+	if fort.full:
+		timer="前线满编 · 待命"
+	text(next+"  ·  %s  ·  %d 人"%[timer,b.SQUAD_SIZE],origin.x+20,origin.y+65,16,WHITE)
+	var p:Vector3=fort.gate if fort.hp>0 else fort.flag
+	if best>15 and not game.camera.is_position_behind(p):
+		_target(p+Vector3.UP*7.5,"%s  %d m"%[fort.title,ceili(p.distance_to(b.player))],false)
+	return true
+func _capture_shot(b)->void:
+	var f:float=1.0-b.celebration/b.FANFARE
+	var blend:=smoothstep(0,0.13,f)*(1-smoothstep(0.82,1,f))
+	var h:=size.y*0.09*blend
+	draw_rect(Rect2(0,0,size.x,h),INK)
+	draw_rect(Rect2(0,size.y-h,size.x,h),INK)
+	var anchor:=size*Vector2(0.5,0.21)
+	draw_set_transform(anchor,-0.035,Vector2.ONE*maxf(0.01,blend*(1.0+0.14*sin(PI*clampf(f*4,0,1)))))
+	var span:=size.x*0.19
+	panel(-span,-44,span*2,85,Color("092935ec"),31)
+	panel(-span+12,-45,span*2,4,GOLD,2)
+	panel(-span-8,39,span*2,3,JADE,1)
+	for side in [-1,1]:
+		for j in 3:
+			panel(side*(span+10+j*10)-10,-36,6,68,GOLD,18)
+	mid("阵  地  占  领",0,18,48,GOLD,4)
+	mid(b.campaign.terrain.forts[b.claimed].title+"  ·  我军援兵出阵",0,77,22,JADE,5)
+	draw_set_transform(Vector2.ZERO)
+	mid("此阵地，被我占领了！",size.x*0.5,size.y*0.87,25,WHITE,5)
 func _hud():
 	var g = game
 	var b = g.b
 	var mode: int = b.stage
+	if b.celebration>0:
+		_capture_shot(b)
+		return
+	var near_fort:bool=not b.campaign.duel and _strongholds(b)
 	if b.impact > 0:
 		draw_rect(Rect2(0,0,1280,720),Color(RED,b.impact*0.16))
 	if b.pulse > 0:
@@ -448,7 +554,7 @@ func _hud():
 	var target: String = b.campaign.objective
 	text(target,60,98,mini(17,int(352.0/maxi(1,target.length()))))
 	var friend_state := "失守" if b.camp_lost else ("溃退" if b.routed else "交战")
-	text("友军  %d / 96    ·    %s"%[b.friends,friend_state],49,139,17,WHITE,true,4)
+	text("亲卫  %d / %d     友军  %d 人  ·  %s"%[b.escort.alive,b.ESCORT_SIZE,b.friends,friend_state],49,139,17,WHITE,true,4)
 	bar(51,108,354,9,clampf(b.campaign.progress,0,1),GOLD)
 	if b.campaign.boss_active and b.boss.hp > 0:
 		mid(("单 挑" if b.campaign.duel else "敌 将")+"   /   "+b.campaign.boss_name,640,59,19,WHITE,5)
@@ -488,8 +594,9 @@ func _hud():
 	if b.notice_time > 0:
 		mid(b.notice,640,558,22,GOLD,5)
 	if b.hits > 1 and b._hits_time > 0:
-		text("%d"%b.hits,53,338,48,GOLD,true,6)
-		text("连  击",59,366,20,WHITE,true,5)
+		var baseline:=size.y*(0.565 if near_fort else 0.47)
+		text("%d"%b.hits,53,baseline,48,GOLD,true,6)
+		text("连  击",59,baseline+28,20,WHITE,true,5)
 	panel(29,568,348,91,PLATE,14)
 	seal(Vector2(55,591),g.NAMES[b.hero].substr(0,1))
 	text(g.NAMES[b.hero]+"   Lv. %d"%b.level,109,595,20,WHITE,true)

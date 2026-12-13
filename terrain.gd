@@ -1,13 +1,47 @@
 extends RefCounted
-const WIDTH:=257
-const PASSES:=[Vector2(-14,-12),Vector2(20,-48),Vector2(5,-82),Vector2(-27,-121),Vector2(-8,-160)]
-const BRIDGES:=[-46,0,39]
+const WIDTH:=417
+const LIMIT:=168
+const PASSES:=[Vector2(-14,-12),Vector2(36,-91),Vector2(11,-161),Vector2(-51,-234),Vector2(-8,-311)]
+const BRIDGES:=[-87,0,82]
 const FORD_Z:=-6
 const HALF_PORT:=4.5
-const OX:=128
-const OZ:=192
-const Z_MIN:=-179
-const Z_MAX:=38
+const OX:=208
+const OZ:=352
+const Z_MIN:=-340
+const Z_MAX:=48
+class Fort:
+	const MAX_HP:=475.0
+	const INTERVAL:=32.0
+	const CAPTURE:=2.25
+	var title:String
+	var flag:Vector3
+	var gate:Vector3
+	var hp:=MAX_HP
+	var capture:=0.0
+	var ally:=false
+	var timer:float
+	var station:int
+	var smash:=0.0
+	var sortie:=0.0
+	var full:=false
+	func _init(label:String,x:float,z:float,sector:int)->void:
+		title=label
+		flag=Vector3(x,0,z)
+		gate=flag+Vector3.BACK*10
+		station=sector
+	func snapshot()->Array:
+		return [hp,capture,ally,timer,smash,sortie,full]
+	func restore(row:Array)->void:
+		hp=row[0]
+		capture=row[1]
+		ally=row[2]
+		timer=row[3]
+		smash=row[4]
+		sortie=row[5]
+		full=row[6]
+var forts:Array[Fort]=[]
+var stockade_walls:Array[AABB]=[]
+var archers:=PackedVector2Array()
 var musters:=PackedVector2Array()
 var lanes:Array[Vector4]=[]
 var widths:=PackedFloat32Array()
@@ -41,6 +75,14 @@ func _init(mission:int)->void:
 		for col in WIDTH:
 			var x:=col-OX
 			_elevations[row*WIDTH+col]=_relief(x,z,_roads[row])+_cliff(x,z)
+	for fort in forts:
+		var center:=fort.flag
+		var level:=_elevations[_index(center.x,center.z)]
+		for dz in range(-17,18):
+			for dx in range(-17,18):
+				var i:=_index(center.x+dx,center.z+dz)
+				var edge:=maxi(abs(dx),abs(dz))
+				_elevations[i]=lerpf(level,_elevations[i],smoothstep(11,17,edge))
 	for row in range(1,WIDTH-1):
 		for col in range(1,WIDTH-1):
 			var i:=row*WIDTH+col
@@ -57,63 +99,92 @@ func _layout()->void:
 	_trail.fill(64)
 	match stage:
 		0:
-			_path(9,[-19,24,-7,19,0,9,0,-10,0,-23])
-			_basin(0,12,13)
-			_path(5.3,[-4,9,-22,5,-36,-3,-38,-15,-30,-23,-19,-18])
-			_basin(-19,-18,7)
+			_path(12,[-24,31,-13,21,0,9,0,-10,0,-23])
+			_basin(0,17,20)
+			_path(8,[-4,9,-28,8,-48,-2,-41,-15,-30,-23,-19,-18])
+			_basin(-19,-18,8)
 			_path(4.2,[-19,-18,-14,-11,-6,-9,0,-12])
-			for z in range(-22,-128,-2):
-				_segment(Vector2(_siege_x(z),z),Vector2(_siege_x(z-2),z-2),7.4+1.9*cos(z*0.15))
-			_basin(19,-47,14)
-			_basin(-16,-88,15)
-			_path(5.2,[18,-48,35,-54,42,-66,32,-75,9,-74,-7,-81])
-			_path(5,[0,-122,0,-132,0,-144])
-			_basin(0,-119,13)
-			_basin(0,-145,9)
-			musters=PackedVector2Array([Vector2(-31,-4),Vector2(-22,-19),Vector2(1,-11),Vector2(18,-44),Vector2(37,-66),Vector2(-15,-88),Vector2(0,-118)])
+			for z in range(-22,-288,-2):
+				_segment(Vector2(_siege_x(z),z),Vector2(_siege_x(z-2),z-2),11+3.6*cos(z*0.084))
+			_basin(39,-76,24)
+			_basin(-43,-184,28)
+			_basin(0,-267,27)
+			_path(8,[39,-76,66,-85,89,-110,80,-137,48,-148,11,-138,-26,-155])
+			_path(7,[-43,-184,-84,-196,-93,-215,-74,-245,-44,-247,0,-260])
+			_path(8,[0,-278,0,-292,0,-305])
+			_basin(0,-305,10)
+			_fort("西麓砦",-55,-29,-46,-2)
+			_fort("云台砦",72,-107,47,-80)
+			_fort("落雁砦",-75,-204,-50,-179)
+			_fort("关前砦",48,-272,6,-245)
+			archers=PackedVector2Array([Vector2(15,-48),Vector2(41,-102),Vector2(-44,-196),Vector2(0,-272)])
+			musters=PackedVector2Array([Vector2(-31,-4),Vector2(-22,-19),Vector2(1,-11),Vector2(37,-72),Vector2(80,-132),Vector2(-43,-184),Vector2(0,-265),Vector2(-84,-230)])
 		1:
-			_path(8,[-12,19,0,10,13,4,16,-4,19,-19])
-			_basin(0,11,12)
-			_path(6,[-6,12,-24,7,-31,-6,-49,-14,-55,-30,-44,-46,-39,-61,-25,-70,-8,-59])
-			_basin(-44,-46,12)
-			_path(6.4,[19,-19,33,-29,48,-34,53,-49,44,-62,27,-66,13,-55,-8,-59])
-			_basin(19,-19,9)
-			_basin(45,-56,10)
-			_basin(-8,-59,12)
-			_path(6,[-8,-59,2,-70,3,-81,0,-94,2,-105])
-			_basin(0,-94,17)
-			_path(8,[-42,-106,-31,-113,-15,-108,2,-105,20,-108,34,-115,42,-106])
+			_path(10,[-12,19,0,10,13,4,16,-4,19,-19])
+			_basin(0,17,20)
+			_path(9,[-6,12,-34,4,-52,-21,-88,-34,-103,-64,-86,-94,-81,-124,-55,-143,-15,-118])
+			_basin(-86,-94,21)
+			_path(10,[19,-19,56,-36,92,-64,112,-101,86,-126,54,-135,26,-109,-15,-118])
+			_basin(19,-19,10)
+			_basin(86,-126,20)
+			_basin(-15,-118,24)
+			_path(8,[-15,-118,3,-142,7,-173,-6,-188,0,-211,2,-230])
+			_basin(0,-211,22)
+			_path(10,[-94,-241,-62,-255,-30,-235,2,-230,45,-238,74,-256,94,-241])
 			for side in [-1,1]:
-				_basin(side*42,-106,11)
-			musters=PackedVector2Array([Vector2(-29,-5),Vector2(-44,-46),Vector2(20,-20),Vector2(46,-50),Vector2(-8,-59),Vector2(2,-93),Vector2(-42,-106),Vector2(42,-106)])
+				_basin(side*94,-241,19)
+			_fort("前锋砦",-38,-24,-28,6)
+			_fort("苍松砦",-120,-116,-93,-85)
+			_fort("白狼砦",80,-87,96,-65)
+			_fort("北山砦",32,-181,4,-152)
+			archers=PackedVector2Array([Vector2(-84,-33),Vector2(61,-39),Vector2(-12,-123),Vector2(5,-173)])
+			musters=PackedVector2Array([Vector2(-45,-15),Vector2(-86,-94),Vector2(28,-24),Vector2(101,-96),Vector2(-15,-118),Vector2(2,-205),Vector2(-94,-241),Vector2(94,-241),Vector2(-54,-140),Vector2(56,-134)])
 		2:
-			_basin(0,10,13)
-			_path(6,[0,12,-11,6,-14,-5,-14,-16,-11,-26,3,-32,19,-37,20,-48,20,-55,32,-66,24,-74,5,-76,5,-86,-5,-94,-23,-91,-40,-99,-39,-110,-27,-116,-27,-126,-22,-133,-1,-136,9,-144,-6,-153,-8,-160,-8,-166,-13,-175])
-			_path(4.5,[-11,-26,-22,-33,-32,-31,-38,-39])
-			_path(5,[19,-37,32,-31,43,-40])
-			_path(5,[-39,-110,-51,-106,-60,-113])
-			_path(4.3,[-5,-94,8,-102,3,-112,-10,-111])
+			_basin(0,17,20)
+			_path(9,[0,12,-11,6,-14,-5,-14,-16,-29,-39,-17,-57,10,-61,34,-72,36,-91,36,-105,63,-127,49,-149,11,-151,11,-166,-10,-183,-45,-177,-81,-196,-78,-211,-51,-226,-51,-239,-42,-258,1,-261,24,-278,-4,-299,-8,-311,-8,-321,-13,-334])
+			_path(7,[-17,-57,-41,-69,-64,-62,-78,-79])
+			_path(7,[34,-72,66,-59,85,-78])
+			_path(7,[-78,-211,-103,-201,-119,-218])
+			_path(7,[-10,-183,17,-197,10,-222,-20,-214])
 			for gate:Vector2 in PASSES:
-				_basin(gate.x,gate.y+7,9.5)
-				musters.append(gate+Vector2(0,7))
-			for camp in [Vector2(-38,-39),Vector2(43,-40),Vector2(-60,-113),Vector2(-10,-111)]:
-				_basin(camp.x,camp.y,7)
+				_basin(gate.x,gate.y+11,14)
+				musters.append(gate+Vector2(0,11))
+			for camp in [Vector2(-78,-79),Vector2(85,-78),Vector2(-119,-218),Vector2(-20,-214)]:
+				_basin(camp.x,camp.y,12)
 				musters.append(camp)
+			_fort("伏牛砦",-5,-42,-23,-25,1)
+			_fort("古寺砦",26,-131,46,-114,2)
+			_fort("驿前砦",-46,-205,-48,-179,3)
+			_fort("津口砦",-33,-285,-37,-257,4)
+			archers=PackedVector2Array([Vector2(11,-62),Vector2(62,-127),Vector2(-81,-199),Vector2(23,-278)])
 		3:
-			_path(6.5,[-46,3,-40,13,-25,16,0,7,16,12,29,11,39,3])
-			_basin(0,12,11)
+			_path(10,[-87,3,-74,24,-42,26,0,12,32,25,62,22,82,3])
+			_basin(0,20,19)
 			for x in BRIDGES:
-				_segment(Vector2(x,4),Vector2(x,-14),2.85)
-			_path(6,[-46,-13,-50,-24,-43,-34,-51,-49,-62,-60,-55,-76,-43,-81])
-			_path(7,[0,-14,4,-24,-4,-37,-19,-47,-18,-62,-3,-70,5,-82,-3,-99,-14,-108])
-			_path(6,[39,-13,32,-24,36,-36,48,-46,49,-63,37,-78,45,-94,34,-104])
-			_path(4.5,[-43,-34,-31,-29,-21,-37,-19,-47])
-			_path(5,[5,-82,16,-91,29,-83,37,-78])
-			for camp in [Vector2(-43,-34),Vector2(48,-46),Vector2(-3,-70),Vector2(-43,-81),Vector2(34,-104),Vector2(-14,-108),Vector2(49,-63)]:
-				_basin(camp.x,camp.y,10)
+				_segment(Vector2(x,4),Vector2(x,-14),3.65)
+			_path(9,[-87,-13,-100,-32,-87,-65,-106,-93,-128,-120,-112,-152,-87,-166])
+			_path(10,[0,-14,9,-47,-8,-75,-40,-96,-37,-129,-6,-143,10,-165,-4,-201,-29,-224])
+			_path(9,[82,-13,64,-46,74,-72,96,-93,99,-128,76,-159,92,-195,69,-211])
+			_path(6,[-87,-65,-63,-57,-44,-73,-40,-96])
+			_path(7,[10,-165,33,-188,58,-171,76,-159])
+			for camp in [Vector2(-87,-65),Vector2(96,-93),Vector2(-6,-143),Vector2(-87,-166),Vector2(69,-211),Vector2(-29,-224),Vector2(99,-128)]:
+				_basin(camp.x,camp.y,18)
 				musters.append(camp)
+			_fort("渡头砦",36,-57,8,-33)
+			_fort("赤壁砦",-129,-87,-91,-64)
+			_fort("井东砦",121,-114,90,-82)
+			_fort("龙坡砦",-44,-164,-37,-128)
+			archers=PackedVector2Array([Vector2(-100,-35),Vector2(9,-44),Vector2(65,-46),Vector2(77,-161)])
+	for point in archers:
+		_basin(point.x,point.y,9)
+func _fort(label:String,x:float,z:float,approach_x:float,approach_z:float,sector:=-1)->void:
+	var fort:=Fort.new(label,x,z,sector)
+	fort.timer=6.0+forts.size()*2.0
+	forts.append(fort)
+	_basin(x,z,16)
+	_path(7,[approach_x,approach_z,x,z+16,x,z])
 func _siege_x(z:float)->float:
-	return 19*smoothstep(22,48,-z)-35*smoothstep(49,88,-z)+16*smoothstep(91,120,-z)
+	return 39*smoothstep(24,77,-z)-82*smoothstep(97,173,-z)+43*smoothstep(199,251,-z)
 func _path(r:float,points:Array)->void:
 	var knots:=PackedVector2Array()
 	for i in range(0,points.size(),2):
@@ -164,13 +235,13 @@ func _cliff(x:float,z:float)->float:
 	var shelf:=sin(z*0.48+x*0.33)*0.65+cos(x*0.58-z*0.16)*0.55
 	var rise:=minf(d*1.6,2.5)+(3.4+ridge*13+shelf)*smoothstep(0,10,d)
 	if stage<2:
-		rise*=smoothstep(0,9,absf(z+132))
-		if z<-126:
+		rise*=smoothstep(0,9,absf(z+292))
+		if z<-286:
 			rise*=smoothstep(19,32,absf(x))
 	if stage==3:
 		rise*=smoothstep(5.6,12,absf(z-river_z(x)))
 	if stage==2:
-		rise*=smoothstep(-179,-167,z)
+		rise*=smoothstep(-340,-325,z)
 	return rise
 func _shore(p:Vector3,radius:float)->Vector3:
 	var i:=_index(p.x,p.z)
@@ -195,29 +266,29 @@ func _hill(x:float,z:float,cx:float,cz:float,w:float,d:float)->float:
 	var delta:=Vector2((x-cx)/w,(z-cz)/d)
 	return 1.0-smoothstep(0,1,delta.length())
 func _relief(x:float,z:float,road:float)->float:
-	var edge:=(1.0-smoothstep(69,81,absf(x)))*(1.0-smoothstep(17,34,z))
-	edge*=smoothstep(-127,-110,z) if stage<2 else smoothstep(-176,-163,z)
+	var edge:=(1.0-smoothstep(143,162,absf(x)))*(1.0-smoothstep(25,47,z))
+	edge*=smoothstep(-287,-264,z) if stage<2 else smoothstep(-335,-315,z)
 	if edge<=0 and stage!=3:
 		return 0
 	var h:=0.0
 	match stage:
 		0:
-			h=7.6*_hill(x,z,-19,-18,20,22)+5.6*_hill(x,z,29,-54,31,31)
-			h+=1.75*_hill(x,z,-13,-90,38,34)-1.2*_hill(x,z,13,-8,15,13)
+			h=7.6*_hill(x,z,-19,-18,20,22)+5.6*_hill(x,z,65,-104,64,67)
+			h+=9.5*_hill(x,z,-58,-189,72,60)-1.2*_hill(x,z,13,-8,15,13)
 		1:
-			h=8.2*_hill(x,z,19,-19,19,21)+6.8*_hill(x,z,-44,-46,30,36)
-			h-=2.4*_hill(x,z,0,-94,24,24)
+			h=8.2*_hill(x,z,19,-19,19,21)+14.8*_hill(x,z,-86,-94,65,73)
+			h-=2.4*_hill(x,z,0,-211,36,36)
 			h+=1.4*sin(x*0.18)*cos(z*0.16)*smoothstep(-69,-22,z)
 		2:
 			var foothills:=(1.0+sin(z*0.21+x*0.05))*2.6*smoothstep(5,20,absf(x-road))
 			h=foothills+3.4*(1.0+cos((z+38)*PI/32))*0.5
 		3:
-			h=8.8*_hill(x,z,-48,-59,33,47)+6.7*_hill(x,z,43,-89,32,39)
-			h+=4.6*_hill(x,z,35,-31,24,17)-1.6*_hill(x,z,0,-35,12,25)
+			h=8.8*_hill(x,z,-99,-121,70,89)+6.7*_hill(x,z,87,-181,69,82)
+			h+=4.6*_hill(x,z,72,-58,40,39)-1.6*_hill(x,z,0,-35,12,25)
 			var bank:=absf(z-river_z(x))
 			var channel:=1.0-smoothstep(3.2,6.3+sin(x*0.27),bank)
 			if bank<8:
-				return lerpf(h*edge,-1.36*smoothstep(3.0,5.0,_bridge_distance(x)),channel)
+				return lerpf(h*edge,-1.36*smoothstep(3.8,5.6,_bridge_distance(x)),channel)
 	return (h+smoothstep(15,41,-z)*(sin(z*0.081+x*0.064)*1.4+cos(x*0.083-z*0.045)))*edge
 func river_z(x:float)->float:
 	var bend:=sin(x*0.094)*3.6+sin(x*0.208)*1.2
@@ -282,40 +353,51 @@ func mesh(material:Material)->ArrayMesh:
 	out.surface_set_material(0,material)
 	return out
 func _defenses()->void:
+	for i in forts.size():
+		var fort:=forts[i]
+		var x:=fort.flag.x
+		var z:=fort.flag.z
+		fort.flag=at(x,z)
+		fort.gate=at(x,z+10)
+		stockade_walls.append(_add(x,z-10,23,1.2,4))
+		for side in [-1,1]:
+			stockade_walls.append(_add(x+side*11,z,1.2,20,4))
+			stockade_walls.append(_add(x+side*7.75,z+10,7.5,1.2,4))
+		_add(x,z+10,8,1.2,4,false,-2-i)
 	if stage<2:
 		for sign_x in [-1,1]:
-			_add(sign_x*32.5,-132.0,55,5.5,9.5)
+			_add(sign_x*32.5,-292.0,55,5.5,9.5)
 			for x in [6.7,19.0,34.0]:
-				_add(sign_x*x,-129.3,2.9,1.7,9.6)
-			_add(sign_x*7,-128.1,1.6,1.6,2.2)
-			_add(sign_x*10.7,-128.7,0.4,0.4,11.25)
+				_add(sign_x*x,-289.3,2.9,1.7,9.6)
+			_add(sign_x*7,-288.1,1.6,1.6,2.2)
+			_add(sign_x*10.7,-288.7,0.4,0.4,11.25)
 			for i in 2:
-				_add(sign_x*15,-140.5-i*8.4,11,6.4,7)
+				_add(sign_x*15,-300.5-i*8.4,11,6.4,7)
 	if stage==0:
-		_add(0,-132.0,10,1.2,8,true)
-		_crosswall(9,-54,12)
-		_crosswall(-24,-92,13)
+		_add(0,-292.0,10,1.2,8,true)
+		_crosswall(29,-80,12)
+		_crosswall(-54,-190,13)
 	if stage==1:
-		_crosswall(-52,-41,10)
-		_crosswall(49,-56,8)
-		_crosswall(9,-75,7)
+		_crosswall(-99,-89,10)
+		_crosswall(96,-128,8)
+		_crosswall(14,-159,7)
 	if stage==2:
 		for gate in PASSES:
 			var left:float=gate.x-HALF_PORT
 			var right:float=gate.x+HALF_PORT
-			_crosswall((left-80)*0.5,gate.y,left+80)
-			_crosswall((right+80)*0.5,gate.y,80-right)
+			_crosswall((left-LIMIT)*0.5,gate.y,left+LIMIT)
+			_crosswall((right+LIMIT)*0.5,gate.y,LIMIT-right)
 			_add(gate.x,gate.y,HALF_PORT*2,1,4,true)
 	if stage==3:
-		_crosswall(-52,-35,10)
-		_crosswall(42,-54,9)
-		_crosswall(-11,-64,8)
+		_crosswall(-97,-65,10)
+		_crosswall(88,-106,9)
+		_crosswall(-20,-138,8)
 func _crosswall(x:float,z:float,w:float)->void:
 	var wall:=_add(x,z,w,0.9,3.2)
 	walls.append(wall)
-func _add(x:float,z:float,w:float,d:float,h:float,door:=false)->AABB:
+func _add(x:float,z:float,w:float,d:float,h:float,door:=false,fort_id:=-1)->AABB:
 	var box:=AABB(Vector3(x-w*0.5,height(Vector3(x,0,z)),z-d*0.5),Vector3(w,h,d))
-	var index:=doors.size() if door else -1
+	var index:=doors.size() if door else fort_id
 	if door:
 		doors.append(box)
 	for row in range(floori((box.position.z-1)/4),floori((box.end.z+1)/4)+1):
@@ -325,6 +407,16 @@ func _add(x:float,z:float,w:float,d:float,h:float,door:=false)->AABB:
 				_cells[key]=[]
 			_cells[key].append([box,index])
 	return box
+func refresh_fort(index:int)->void:
+	_steps.clear()
+	if _revision<0:
+		return
+	var gate:=forts[index].gate
+	for z in range(int(gate.z)-2,int(gate.z)+3):
+		for x in range(int(gate.x)-5,int(gate.x)+6):
+			_nav.set_point_solid(Vector2i(x,z),not _free(x,z,0.72))
+func _passable(index:int)->bool:
+	return index<opened if index>=0 else index<-1 and forts[-index-2].hp<=0
 func blocked(p:Vector3)->bool:
 	var ground:=height(p)
 	if p.y<=ground:
@@ -332,20 +424,20 @@ func blocked(p:Vector3)->bool:
 	var key:=Vector2i(floori(p.x/4),floori(p.z/4))
 	if _cells.has(key):
 		for item in _cells[key]:
-			if item[1]>=0 and item[1]<opened:
+			if _passable(item[1]):
 				continue
 			var box:AABB=item[0]
 			if p.x>=box.position.x and p.x<=box.end.x and p.z>=box.position.z and p.z<=box.end.z and p.y<=ground+box.size.y:
 				return true
 	return false
 func constrain(p:Vector3,radius:float)->Vector3:
-	p.x=clampf(p.x,-78,78)
+	p.x=clampf(p.x,-LIMIT,LIMIT)
 	p.z=clampf(p.z,Z_MIN,Z_MAX)
 	p=_shore(p,radius)
 	var key:=Vector2i(floori(p.x/4),floori(p.z/4))
 	if _cells.has(key):
 		for item in _cells[key]:
-			if item[1]>=0 and item[1]<opened:
+			if _passable(item[1]):
 				continue
 			var box:AABB=item[0]
 			if p.x<=box.position.x-radius or p.x>=box.end.x+radius or p.z<=box.position.z-radius or p.z>=box.end.z+radius:
@@ -363,7 +455,7 @@ func _free(x:float,z:float,padding:float)->bool:
 	var key:=Vector2i(floori(x/4),floori(z/4))
 	if _cells.has(key):
 		for item in _cells[key]:
-			if item[1]>=0 and item[1]<opened:
+			if _passable(item[1]):
 				continue
 			var box:AABB=item[0]
 			if x>box.position.x-padding and x<box.end.x+padding and z>box.position.z-padding and z<box.end.z+padding:
@@ -380,12 +472,12 @@ func prepare_routes()->void:
 		_steps.clear()
 		_revision=opened
 		return
-	_nav.region=Rect2i(-78,Z_MIN,157,Z_MAX-Z_MIN+1)
+	_nav.region=Rect2i(-LIMIT,Z_MIN,LIMIT*2+1,Z_MAX-Z_MIN+1)
 	_nav.diagonal_mode=AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	_nav.default_estimate_heuristic=AStarGrid2D.HEURISTIC_OCTILE
 	_nav.update()
 	for z in range(Z_MIN,Z_MAX+1):
-		for x in range(-78,79):
+		for x in range(-LIMIT,LIMIT+1):
 			var cell:=Vector2i(x,z)
 			_nav.set_point_solid(cell,not _free(x,z,0.72))
 			_nav.set_point_weight_scale(cell,1.0 if trail_at(x,z)<=0 else 1.35)

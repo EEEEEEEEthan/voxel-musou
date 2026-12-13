@@ -10,6 +10,9 @@ func _ready() -> void:
 	_defense()
 	_crowds()
 	_squads()
+	_forts()
+	_escort()
+	_archers()
 	_flanks()
 	_fire_post()
 	_checkpoint()
@@ -102,12 +105,12 @@ func _squads()->void:
 	var land=b.campaign.terrain
 	var enemy:=b.squads.front() as Battle.Squad
 	var ally:=b.squads.back() as Battle.Squad
-	check(b.squads.size()*b.SQUAD_SIZE==b.ENEMIES+b.ALLIES,"双方整队部署且不包含主将")
+	check((b.squads.size()-1)*b.SQUAD_SIZE+b.escort.size==b.ENEMIES+b.ALLIES,"双方整队部署且不包含主将")
 	for group in b.squads:
 		if group!=enemy and group!=ally:
-			for i in range(group.first,group.first+b.SQUAD_SIZE):
+			for i in range(group.first,group.first+group.size):
 				b.units[i].hp=0
-	var center:Vector3=land.at(-16,-88)
+	var center:Vector3=land.at(-43,-184)
 	b._place(enemy,center,Vector3.BACK)
 	b._place(ally,center+Vector3.BACK*4,Vector3.FORWARD)
 	var camera:=Camera3D.new()
@@ -131,17 +134,17 @@ func _squads()->void:
 	check(not enemy.remote and not ally.remote,"玩家接近时恢复单兵")
 	camera.free()
 	var start:=Battle.new(0,0,1)
-	var origin:Vector3=start.campaign.terrain.at(-16,-88)
+	var origin:Vector3=start.campaign.terrain.forts[2].flag
 	var total:=start.units.size()
-	var sent:=start.reinforce_squads(origin,1,3)
+	var sent:=int(start.dispatch(origin,1))
 	check(sent>0 and start.units.size()-total==sent*start.SQUAD_SIZE,"增援按完整队伍入场")
 	var last:=start.squads.back() as Battle.Squad
 	var before:=last.center.distance_to(start.player)
 	for group in start.squads:
 		if group!=last:
-			for i in range(group.first,group.first+start.SQUAD_SIZE):
+			for i in range(group.first,group.first+group.size):
 				start.units[i].hp=0
-	for i in 110:
+	for i in 250:
 		start._army(0.32)
 	check(last.center.distance_to(start.player)<before*0.5,"长距离编队能绕过山脊抵达前线")
 	var state:=start.snapshot()
@@ -203,6 +206,15 @@ func _checkpoint():
 	var resumed:=Battle.new(2,3,2,0)
 	resumed.restore(b.snapshot())
 	check(resumed.hp==b.hp and resumed.max_hp==b.max_hp and resumed.forge==1,"切换锻造不会篡改战斗中的配装")
+	var legacy:=b.snapshot()
+	legacy.campaign.map_revision=2
+	legacy.units=legacy.units.slice(0,1440)
+	legacy.units.append(b.boss.snapshot())
+	legacy.erase("forts")
+	var migrated:=Battle.new(b.stage,b.hero,b.level,b.forge)
+	migrated.restore(legacy)
+	check(migrated.boss.hp==b.boss.hp and migrated.hp==b.hp and migrated.campaign.objective==b.campaign.objective,"旧编制续战保留主将与战役进度")
+	check(migrated.units.size()==b.units.size() and migrated.escort.alive==b.escort.alive,"旧部队按新版地形重新部署")
 
 func _camera():
 	var b := Battle.new(0,1,1)
@@ -290,3 +302,79 @@ func _epilogue():
 	print("雪坡环绕最大转角 %.2f 度，脚部视线最小余量 %.2f 米"%[max_turn,min_clearance])
 	army.free()
 	camera.free()
+func _forts()->void:
+	var b:=Battle.new(0,1,1)
+	var land=b.campaign.terrain
+	var fort=land.forts[0]
+	var count:=b.units.size()
+	b._forts(fort.timer)
+	var wave:=b.squads.back() as Battle.Squad
+	check(b.units.size()==count+b.SQUAD_SIZE and not wave.ally,"砦中整队出敌兵")
+	for i in range(wave.first,wave.first+wave.size):
+		check(b.units[i].pos.distance_to(fort.flag)<fort.flag.distance_to(fort.gate),"整队从砦内出现")
+	for i in 55:
+		b._forts(0.1)
+		b._sortie(wave,0.1)
+	check(b.units[wave.first+wave.size-1].pos.z>fort.gate.z and land.blocked(fort.gate+Vector3.UP),"守军能出砦，玩家仍需破门")
+	b.player=fort.gate+Vector3.BACK*2
+	b._start_move("heavy",0)
+	b._attack()
+	check(fort.hp<fort.MAX_HP and fort.hp>0,"普通攻击能逐次伤害砦门")
+	b.break_gate(fort.hp,5)
+	b._forts(fort.CAPTURE)
+	check(not fort.ally,"破门后须入砦夺旗")
+	b.player=fort.flag
+	b._forts(fort.CAPTURE*0.5)
+	var saved:=b.snapshot()
+	var resumed:=Battle.new(0,1,1)
+	resumed.restore(saved)
+	fort=resumed.campaign.terrain.forts[0]
+	check(fort.capture>0 and not fort.ally and not resumed.campaign.terrain.blocked(fort.gate+Vector3.UP),"续战恢复门和夺旗进度")
+	var friends:=resumed.friends
+	var sounds:Array[String]=[]
+	resumed.sound.connect(func(event:String):sounds.append(event))
+	resumed._forts(fort.CAPTURE)
+	check(fort.ally and resumed.celebration>0 and "capture" in sounds,"夺旗播放占领演出")
+	check(resumed.friends==friends+b.SQUAD_SIZE and resumed.squads.back().ally,"夺砦首队改为友军")
+	resumed._forts(fort.INTERVAL)
+	check(resumed.friends==friends+2*b.SQUAD_SIZE and sounds.count("capture")==1,"占领后持续整队出兵，演出只触发一次")
+	b.restore(resumed.snapshot())
+	check(b.campaign.terrain.forts[0].ally and b.friends==resumed.friends,"占领归属、人数跨存档保留")
+func _escort()->void:
+	var b:=Battle.new(1,1,1)
+	var squad:=b.escort
+	var front:=b.units[squad.first]
+	var previous:=front.pos
+	var player:=b.player
+	b.player=b.campaign.terrain.at(13,4)
+	b._follow(squad,0.1,true)
+	check(front.pos.distance_to(previous)<9.2*0.1 and front.pos.distance_to(b.player)<previous.distance_to(b.player),"亲卫跟随且慢于主角")
+	b.player=player
+	var donor:=b.squads[b.squads.find(squad)+2]
+	var before:=donor.alive
+	b._damage(front,front.hp,Vector3.ZERO,false)
+	front.fall=0
+	var friends:=b.friends
+	b._rally()
+	check(donor.alive<before and b.units[squad.first]!=front and b.friends==friends,"最近一队抽调真实士兵，不凭空补人")
+	var recruit:=b.units[squad.first]
+	var distance:=recruit.pos.distance_to(player)
+	for i in 45:
+		b._follow(squad,0.05,i%6==0)
+	check(distance>recruit.pos.distance_to(player),"补员从原队位置赶到主角身边")
+func _archers()->void:
+	var b:=Battle.new(0,1,1)
+	var squad:=b.squads[b.ENEMIES/b.SQUAD_SIZE-4]
+	b.player=b.campaign.terrain.at(0,-15)
+	b._archery(squad,squad.reload)
+	check(b.volleys.size()>0 and b.volleys[0][0].size()==squad.alive,"弓兵全队齐射")
+	var hp:=b.hp
+	b._rain(b.VOLLEY_TIME*0.5)
+	check(b.hp==hp,"落箭前留出闪避时间")
+	var resumed:=Battle.new(0,1,1)
+	resumed.restore(b.snapshot())
+	resumed._rain(b.VOLLEY_TIME)
+	check(resumed.hp<hp,"飞行中的齐射可重载并结算")
+	b.player+=Vector3.BACK*b.VOLLEY_RADIUS*2
+	b._rain(b.VOLLEY_TIME)
+	check(b.hp==hp,"离开齐射预警圈可躲避")

@@ -8,8 +8,10 @@ signal breached
 const Move = preload("res://moves.gd")
 const Campaign = preload("res://campaign.gd")
 const Build = preload("res://builds/build.gd")
-const ENEMIES = 1344
-const ALLIES = 96
+const SQUAD_SIZE:=60
+const ESCORT_SIZE:=30
+const ENEMIES:=36*SQUAD_SIZE
+const ALLIES:=6*SQUAD_SIZE+ESCORT_SIZE
 const GATE_HP = 1270.0
 const VITALITY = [42, 92, 35, 112, 60, 980]
 const REACH = [2.1, 2.4, 24.0, 12.0, 1.8, 4.8]
@@ -23,11 +25,18 @@ const TECHNIQUES = [
 const PARRY_WINDOW = 0.19
 const DODGE_WINDOW = 0.20
 
-const UNIT_CAP:=2048
-const SQUAD_SIZE:=12
+const UNIT_CAP:=ENEMIES+ALLIES+1+24*SQUAD_SIZE
+const FANFARE:=2.8
+const VOLLEY_TIME:=1.75
+const VOLLEY_RADIUS:=5.8
 const ORDER_INTERVAL:=0.32
 const REMOTE_DISTANCE:=48.0
 class Squad:
+	var size:=SQUAD_SIZE
+	var archers:=false
+	var reload:=0.0
+	var base:=-1
+	var departing:=false
 	var first:int
 	var station:int
 	var ally:bool
@@ -47,12 +56,16 @@ class Squad:
 		first=index
 		station=gate
 		ally=friendly
-	func slot(index:int,direction:Vector3)->Vector3:
+	func slot(index:int,direction:Vector3,total:=-1)->Vector3:
 		var offset:=index-first
+		if total<0:
+			total=size
 		var side:=Vector3(-direction.z,0,direction.x)
-		if narrow:
-			return side*(offset%2-0.5)*1.08+direction*(2.5-floorf(offset/2.0))*1.05
-		return side*(offset%4-1.5)*1.04+direction*(1-floorf(offset/4.0))*1.23
+		var columns:=5 if narrow else (6 if size==ESCORT_SIZE else 10)
+		var row:=floori(float(offset)/columns)
+		var rows:=ceili(float(total)/columns)
+		var width:=mini(columns,total-row*columns)
+		return side*(offset%columns-(width-1)*0.5)*1.02+direction*((rows-1)*0.5-row)*1.08
 class Unit:
 	var kind: int
 	var pos: Vector3
@@ -118,6 +131,11 @@ class Unit:
 
 var units:Array[Unit]=[]
 var squads:Array[Squad]=[]
+var escort:Squad
+var claimed:=-1
+var celebration:=0.0
+var volleys:Array=[]
+var _rally_in:=0.0
 var view_planes:Array[Plane]=[]
 var _orders_in:=0.0
 var _order_dt:=0.0
@@ -380,7 +398,7 @@ func _attack():
 		else:
 			var push := 27.0 if special else (18.0 if heavy else 8.0)
 			_damage(u,power,d*(push if last else -2.0),true)
-	if (stage!=3 or last) and campaign.strike(self,power,radius):
+	if break_gate(power,radius) or ((stage!=3 or last) and campaign.strike(self,power,radius)):
 		_combo()
 	if hits > old:
 		strike = 1
@@ -502,7 +520,7 @@ func _target(i:int,u:Unit,contact:Squad=null)->int:
 	if contact and contact.alive>0:
 		var choice:=-1
 		var range_sq:=196.0 if u.kind==4 else minf(144,player.distance_squared_to(u.pos))
-		for slot in SQUAD_SIZE:
+		for slot in contact.size:
 			var k:=contact.first+slot
 			var opponent:=units[k]
 			if opponent.hp>0 and u.pos.distance_squared_to(opponent.pos)<range_sq:
@@ -608,7 +626,7 @@ func _advance_unit(i:int,u:Unit,dt:float,contact:Squad=null):
 	var dist := aim.distance_to(u.pos)
 	u.wait -= dt
 	u.moving = false
-	if ally and routed:
+	if ally and routed and i>=ENEMIES+ESCORT_SIZE:
 		u.face = Vector3.BACK
 		u.pos = constrain(u.pos + u.face*5*dt,0.45)
 		u.moving = true
@@ -663,8 +681,9 @@ func _advance_unit(i:int,u:Unit,dt:float,contact:Squad=null):
 		_crowd[cell] = u
 	u.pos = constrain(u.pos,0.45)
 
-func form_squad(first:int,origin:Vector3,direction:Vector3,station:int)->Squad:
+func form_squad(first:int,origin:Vector3,direction:Vector3,station:int,size:=SQUAD_SIZE)->Squad:
 	var group:=Squad.new(first,station,units[first].kind==4)
+	group.size=size
 	squads.append(group)
 	_place(group,origin,direction)
 	return group
@@ -679,7 +698,7 @@ func _place(group:Squad,origin:Vector3,direction:Vector3)->void:
 	group.opponent=-1
 	group.remote=false
 	group.damage_credit=0
-	for i in range(group.first,group.first+SQUAD_SIZE):
+	for i in range(group.first,group.first+group.size):
 		var u:=units[i]
 		if u.hp<=0:
 			continue
@@ -694,63 +713,208 @@ func form_ambush(group:Squad,origin:Vector3)->void:
 	_place(group,origin,Vector3.FORWARD)
 	group.reserve=true
 	_orders_in=0
-func _reusable(group:Squad)->bool:
-	if group.ally or (stage==0 and point==0 and group.first==campaign.LOOKOUT[0]):
+func break_gate(power:float,radius:float)->bool:
+	if campaign.duel:
 		return false
-	for i in range(group.first,group.first+SQUAD_SIZE):
-		if units[i].hp>0 or units[i].fall>0 or i==lock:
-			return false
-	return true
-func reinforce_squads(origin:Vector3,kind:int,count:int)->int:
-	var sent:=0
-	var candidate:=0
-	var anchor:=constrain(origin,0.52)
-	var arrivals:=PackedVector3Array()
-	for n in count:
-		var center:=anchor
-		var found:=false
-		for attempt in 28:
-			var angle:=float(attempt+n*7)*2.4
-			var radius:=sqrt(float(attempt+n))*3.8
-			center=constrain(anchor+Vector3(cos(angle),0,sin(angle))*radius,0.5)
-			if center.distance_squared_to(player)<10*10 or campaign.terrain.margin_at(center.x,center.z)<2.6:
-				continue
-			if not campaign.terrain.clear_line(anchor,center):
-				continue
-			found=true
-			for previous in arrivals:
-				if previous.distance_squared_to(center)<15:
-					found=false
-					break
-			if found:
-				break
-		if not found:
+	for i in campaign.terrain.forts.size():
+		var fort=campaign.terrain.forts[i]
+		var to:Vector3=fort.gate-player
+		if fort.hp<=0 or to.z>0 or absf(to.x)>5.5:
 			continue
-		while candidate<squads.size() and not _reusable(squads[candidate]):
-			candidate+=1
-		var first:=squads[candidate].first if candidate<squads.size() else units.size()
-		if first+SQUAD_SIZE>UNIT_CAP:
-			break
-		for slot in SQUAD_SIZE:
-			var member:=Unit.new(kind if slot%3==0 else 0,center,_rng.randf_range(0.5,2.1))
-			if first+slot==units.size():
-				units.append(member)
+		to.x-=clampf(to.x,-3.85,3.85)
+		if to.length()>minf(radius+0.6,6.0) or face.dot(to.normalized())<-0.1:
+			continue
+		fort.hp=maxf(0,fort.hp-power)
+		effect.emit("spark",player+to+Vector3.UP*1.6,Vector3.BACK,5)
+		if fort.hp<=0:
+			campaign.terrain.refresh_fort(i)
+			fort.smash=0.7
+			effect.emit("slam",fort.gate,Vector3.FORWARD,6)
+			sound.emit("breach")
+			message(fort.title+"门已破 · 入砦夺旗")
+			_orders_in=0
+		return true
+	return false
+func _forts(dt:float)->void:
+	if campaign.duel:
+		return
+	for i in campaign.terrain.forts.size():
+		var fort=campaign.terrain.forts[i]
+		fort.smash=maxf(0,fort.smash-dt)
+		fort.sortie=maxf(0,fort.sortie-dt)
+		if fort.station>campaign.terrain.opened:
+			continue
+		if fort.hp<=0 and not fort.ally:
+			if player.distance_squared_to(fort.flag)<4.0*4.0:
+				fort.capture=minf(1.0,fort.capture+dt/fort.CAPTURE)
 			else:
-				units[first+slot]=member
-		var heading:=(player-center).slide(Vector3.UP).normalized()
-		var group:Squad
-		if candidate<squads.size():
-			group=squads[candidate]
-			group.station=-1
-			_place(group,center,heading)
+				fort.capture=maxf(0.0,fort.capture-dt*0.3)
+			if fort.capture>=1:
+				fort.ally=true
+				claimed=i
+				celebration=FANFARE
+				invincible=maxf(invincible,1.6)
+				fort.timer=0.0
+				fort.sortie=0.0
+				effect.emit("triumph",fort.flag,face,14)
+				sound.emit("capture")
+		fort.timer=maxf(0,fort.timer-dt)
+		if fort.timer<=0 and fort.sortie<=0:
+			_muster(i,4 if fort.ally else 0)
+func dispatch(origin:Vector3,kind:int)->bool:
+	var selected:=-1
+	var best:=INF
+	for i in campaign.terrain.forts.size():
+		var fort=campaign.terrain.forts[i]
+		if fort.ally or fort.station>campaign.terrain.opened or fort.sortie>0:
+			continue
+		var d:float=origin.distance_squared_to(fort.flag)
+		if d<best:
+			best=d
+			selected=i
+	return selected>=0 and _muster(selected,kind)
+func _muster(index:int,kind:int)->bool:
+	var fort=campaign.terrain.forts[index]
+	var friendly:bool=fort.ally
+	var active:=0
+	var reuse:Squad
+	for group in squads:
+		if group.ally!=friendly or group==escort:
+			continue
+		if group.base==index and group.alive>0:
+			active+=1
+		if reuse or group.archers or group.first==campaign.LOOKOUT[0] or group.departing:
+			continue
+		var free:=true
+		for k in range(group.first,group.first+group.size):
+			if units[k].hp>0 or units[k].fall>0 or lock==k:
+				free=false
+				break
+		if free:
+			reuse=group
+	var first:=reuse.first if reuse else units.size()
+	fort.full=active>=3 or first+SQUAD_SIZE>UNIT_CAP
+	if fort.full or fort.sortie>0:
+		fort.timer=2.0
+		return false
+	var wave:=Squad.new(first,-1,friendly)
+	if reuse:
+		squads[squads.find(reuse)]=wave
+	else:
+		squads.append(wave)
+	wave.base=index
+	wave.departing=true
+	wave.reserve=true
+	wave.center=fort.flag
+	wave.alive=SQUAD_SIZE
+	for n in SQUAD_SIZE:
+		var k:=4 if friendly else (kind if n%3==0 else 0)
+		var p:Vector3=fort.flag+Vector3((n%6-2.5)*1.04,0,4.5-floorf(n/6.0))
+		var member:=Unit.new(k,p,_rng.randf_range(0.5,2.1))
+		member.face=Vector3.BACK
+		if first+n==units.size():
+			units.append(member)
 		else:
-			group=form_squad(first,center,heading,-1)
-		arrivals.append(center)
-		group.reserve=true
-		candidate+=1
-		sent+=1
+			units[first+n]=member
+	fort.timer=fort.INTERVAL
+	fort.sortie=5.0
+	if friendly:
+		friends+=SQUAD_SIZE
+		routed=false
+		_camp_clock=0
+	if player.distance_squared_to(fort.flag)<44*44:
+		effect.emit("rally",fort.flag,Vector3.BACK,6)
+		sound.emit("rally")
 	_orders_in=0
-	return sent
+	return true
+func _sortie(group:Squad,dt:float)->void:
+	var fort=campaign.terrain.forts[group.base]
+	if fort.sortie<=0 or fort.ally!=group.ally or (fort.hp<=0 and not group.ally and player.distance_squared_to(fort.flag)<81):
+		group.departing=false
+		_orders_in=0
+		return
+	for i in range(group.first,group.first+group.size):
+		var u:=units[i]
+		if u.hp<=0 or u.stun>0:
+			if u.fall>0 or u.stun>0:
+				_advance_unit(i,u,dt)
+			continue
+		u.pos.z+=dt*3.55
+		if u.pos.z>fort.gate.z+1.2:
+			u.pos=constrain(u.pos,0.45)
+		else:
+			u.pos.y=campaign.terrain.height(u.pos)
+		u.moving=true
+func _rally()->void:
+	for vacancy in range(escort.first,escort.first+escort.size):
+		if units[vacancy].hp>0 or units[vacancy].fall>0:
+			continue
+		var best:=INF
+		var donor:Squad
+		var recruit:=-1
+		for group in squads:
+			if not group.ally or group==escort or group.departing or group.alive==0:
+				continue
+			var distance:=player.distance_squared_to(group.center)
+			if distance>=best:
+				continue
+			var nearest:=INF
+			for i in range(group.first,group.first+group.size):
+				var u:=units[i]
+				if u.hp<=0 or u.stun>0 or u.wind>0:
+					continue
+				var d:=player.distance_squared_to(u.pos)
+				if d<nearest:
+					nearest=d
+					best=distance
+					recruit=i
+					donor=group
+		if recruit<0:
+			return
+		var member:=units[recruit]
+		units[recruit]=units[vacancy]
+		units[vacancy]=member
+		member.target=-1
+		for unit in units:
+			if unit.target==recruit:
+				unit.target=vacancy
+		for arrow in arrows:
+			if arrow[4]==recruit:
+				arrow[4]=vacancy
+		_measure(donor)
+		_measure(escort)
+		return
+func _follow(group:Squad,dt:float,orders:bool)->void:
+	var contact:=squads[group.opponent] if group.opponent>=0 else null
+	if orders:
+		group.facing=face
+		group.narrow=campaign.terrain.margin_at(player.x,player.z)<4
+		group.waypoint=campaign.terrain.waypoint(group.center,player,true,true)
+		group.marching=group.center.distance_squared_to(player)>8*8
+	for i in range(group.first,group.first+group.size):
+		var u:=units[i]
+		if u.hp<=0 and u.fall<=0:
+			continue
+		var d:=u.pos.distance_to(player)
+		if u.fall>0 or u.stun>0 or u.wind>0 or (d<9 and contact and contact.center.distance_squared_to(player)<11*11):
+			_advance_unit(i,u,dt,contact)
+			continue
+		var goal:=player-face*4+group.slot(i,face)
+		if d>10:
+			goal=group.waypoint
+			if u.pos.distance_squared_to(group.center)>36 or not campaign.terrain.clear_line(u.pos,goal):
+				goal=campaign.terrain.waypoint(u.pos,player)
+		else:
+			goal=constrain(goal,0.45)
+			if not campaign.terrain.clear_line(u.pos,goal):
+				goal=campaign.terrain.waypoint(u.pos,player)
+		var step:=(goal-u.pos).slide(Vector3.UP).limit_length(7.1*dt)
+		u.target=-1
+		u.wait=maxf(0,u.wait-dt)
+		u.recovery=maxf(0,u.recovery-dt)
+		u.moving=step.length_squared()>0.0001
+		u.face=step.normalized() if u.moving else face
+		u.pos=constrain(u.pos+step,0.45)
 func _offscreen(group:Squad)->bool:
 	if player.distance_to(group.center)<REMOTE_DISTANCE+group.radius:
 		return false
@@ -768,7 +932,7 @@ func _measure(group:Squad)->void:
 	var sum:=Vector3.ZERO
 	var low:=Vector3.INF
 	var high:=-Vector3.INF
-	for i in range(group.first,group.first+SQUAD_SIZE):
+	for i in range(group.first,group.first+group.size):
 		var u:=units[i]
 		if u.hp<=0:
 			continue
@@ -786,12 +950,12 @@ func _orders()->void:
 	for n in squads.size():
 		var group:=squads[n]
 		_measure(group)
-		if group.ally and group.alive>0 and not routed and stage!=2:
+		if group.ally and group.alive>0 and not group.departing and (group==escort or not routed):
 			active_allies.append(n)
 	var destination:Vector3=campaign.destination(self)
 	for n in squads.size():
 		var group:=squads[n]
-		if group.alive==0 or group.ally or group.station>campaign.terrain.opened:
+		if group.alive==0 or group.ally or group.departing or group.station>campaign.terrain.opened:
 			continue
 		if stage==0 and point==0 and group.first==campaign.LOOKOUT[0]:
 			continue
@@ -801,7 +965,7 @@ func _orders()->void:
 			var d:=group.center.distance_squared_to(ally.center)
 			if d>=best:
 				continue
-			if d<9*9 and not campaign.terrain.clear_line(group.center,ally.center):
+			if d<12*12 and not campaign.terrain.clear_line(group.center,ally.center):
 				continue
 			best=d
 			group.opponent=index
@@ -810,7 +974,7 @@ func _orders()->void:
 			if ally.opponent<0 or best<ally.center.distance_squared_to(squads[ally.opponent].center):
 				ally.opponent=n
 	for group in squads:
-		if group.alive==0 or group.station>campaign.terrain.opened or (group.ally and stage==2):
+		if group.alive==0 or group==escort or group.departing or group.archers or group.station>campaign.terrain.opened:
 			continue
 		if stage==0 and point==0 and group.first==campaign.LOOKOUT[0]:
 			continue
@@ -822,7 +986,7 @@ func _orders()->void:
 			var other:=squads[group.opponent]
 			var gap:=group.center.distance_to(other.center)
 			if gap<8:
-				group.remote=group.hidden and other.hidden and other.opponent>=0
+				group.remote=group.hidden and other.hidden and other!=escort and not other.archers and other.opponent>=0
 				continue
 			if group.ally or distance>gap:
 				target=other.center
@@ -836,7 +1000,7 @@ func _orders()->void:
 		var heading:=(group.waypoint-group.center).slide(Vector3.UP)
 		if heading.length_squared()>0.01:
 			var room:float=campaign.terrain.margin_at(group.center.x,group.center.z)
-			group.narrow=room<3.3 or (group.narrow and room<4.5)
+			group.narrow=room<5.8 or (group.narrow and room<7.0)
 			group.facing=heading.normalized()
 			group.marching=true
 func _attrition(group:Squad,dt:float)->void:
@@ -846,7 +1010,7 @@ func _attrition(group:Squad,dt:float)->void:
 	group.damage_credit+=group.alive*dt*(3.6 if group.ally else 2.7)
 	if group.damage_credit<1:
 		return
-	for i in range(other.first,other.first+SQUAD_SIZE):
+	for i in range(other.first,other.first+other.size):
 		var u:=units[i]
 		if u.hp<=0:
 			continue
@@ -854,10 +1018,67 @@ func _attrition(group:Squad,dt:float)->void:
 		group.damage_credit-=hit
 		_damage(u,hit,Vector3.ZERO,false)
 		break
+func _archery(group:Squad,dt:float)->void:
+	var aim:=player
+	var d:=group.center.distance_to(player)
+	if d>62 or d<11:
+		if group.opponent<0:
+			return
+		aim=squads[group.opponent].center
+		d=group.center.distance_to(aim)
+		if d<9 or d>62:
+			return
+	var drawing:=group.reload>0.85
+	group.reload=maxf(0,group.reload-dt)
+	if drawing and group.reload<=0.85:
+		for i in range(group.first,group.first+group.size):
+			var u:=units[i]
+			u.face=(aim-u.pos).slide(Vector3.UP).normalized()
+			u.wait=2.0
+	if group.reload>0:
+		return
+	var origins:=PackedVector3Array()
+	for i in range(group.first,group.first+group.size):
+		var u:=units[i]
+		if u.hp<=0 or u.stun>0 or u.wind>0:
+			continue
+		u.face=(aim-u.pos).slide(Vector3.UP).normalized()
+		origins.append(u.pos+Vector3.UP*1.53)
+		u.wait=0
+		u.recovery=0.38
+	if origins.is_empty():
+		return
+	group.reload=6.8
+	volleys.append([origins,aim,VOLLEY_TIME])
+	if player.distance_squared_to(aim)<40*40:
+		sound.emit("volley")
+func _rain(dt:float)->void:
+	for i in range(volleys.size()-1,-1,-1):
+		var wave:Array=volleys[i]
+		wave[2]-=dt
+		if wave[2]>0:
+			continue
+		var aim:Vector3=wave[1]
+		var power:float=22.0*wave[0].size()/SQUAD_SIZE
+		if aim.distance_squared_to(player)<VOLLEY_RADIUS*VOLLEY_RADIUS:
+			_incoming(null,power)
+		for u in units:
+			if u.kind==4 and u.hp>0 and u.pos.distance_squared_to(aim)<VOLLEY_RADIUS*VOLLEY_RADIUS:
+				_damage(u,power,Vector3.ZERO,false)
+		effect.emit("slam",aim,Vector3.DOWN,VOLLEY_RADIUS)
+		volleys.remove_at(i)
 func _advance_squad(group:Squad,dt:float,orders:bool)->void:
+	if group.departing:
+		_sortie(group,dt)
+		return
+	if group==escort:
+		_follow(group,dt,orders)
+		return
+	if group.archers and group.station<=campaign.terrain.opened and group.alive>0:
+		_archery(group,dt)
 	var hidden:=_offscreen(group)
 	var remote:=group.remote and hidden and _offscreen(squads[group.opponent])
-	var garrison:bool=group.station>campaign.terrain.opened or (group.ally and stage==2)
+	var garrison:bool=group.station>campaign.terrain.opened
 	if remote and orders:
 		_attrition(group,_order_dt)
 	var quiet:=not group.ally and not group.marching and group.opponent<0 and group.center.distance_to(player)>26+group.radius
@@ -871,19 +1092,23 @@ func _advance_squad(group:Squad,dt:float,orders:bool)->void:
 		var speed_limit:float=3.85 if group.ally else 3.25
 		delta=(group.waypoint-group.center).slide(Vector3.UP).limit_length(speed_limit*step)
 		group.center+=delta
-	for i in range(group.first,group.first+SQUAD_SIZE):
+	var rank:=group.first-1
+	for i in range(group.first,group.first+group.size):
 		var u:=units[i]
 		if u.hp<=0 and u.fall<=0:
 			continue
+		if u.hp>0:
+			rank+=1
 		if u.stun>0 or u.fall>0 or u.wind>0 or u.dash>0:
 			_advance_unit(i,u,step,contact)
-		elif remote or quiet or garrison:
+		elif remote or quiet or garrison or group.archers:
 			u.moving=false
 			u.target=-1
+			u.recovery=maxf(0,u.recovery-step)
 			u.flash=maxf(0,u.flash-step)
 			u.launch=maxf(0,u.launch-step)
 		elif march and (group.ally or u.pos.distance_squared_to(player)>16*16):
-			var slot:=group.center+group.slot(i,group.facing)
+			var slot:=group.center+group.slot(rank,group.facing,group.alive)
 			var move:=(slot-u.pos).slide(Vector3.UP).limit_length(step*5.0)
 			u.pos=constrain(u.pos+move,0.45)
 			u.moving=move.length_squared()>0.0001
@@ -900,6 +1125,12 @@ func _army(dt: float):
 		if boss.hp > 0 or boss.fall > 0:
 			_advance_unit(ENEMIES+ALLIES,boss,dt)
 		return
+	_forts(dt)
+	_rain(dt)
+	_rally_in-=dt
+	if _rally_in<=0:
+		_rally()
+		_rally_in=0.45
 	_orders_in-=dt
 	_order_dt+=dt
 	var orders:=_orders_in<=0
@@ -929,15 +1160,15 @@ func _army(dt: float):
 			a[2] = 0
 		if a[2] <= 0:
 			arrows.remove_at(i)
-	if not routed and friends < 32:
+	if not routed and friends <= ESCORT_SIZE:
 		routed = true
 		message("友军溃退   ·   继续进攻")
 	if not camp_lost:
-		_camp_clock += dt if routed or friends < 56 else 0.0
+		_camp_clock += dt if routed or friends < ESCORT_SIZE+SQUAD_SIZE else 0.0
 		if _camp_clock > 8:
 			camp_lost = true
 			message("后营失守   ·   敌军增援")
-			reinforce_squads(campaign.terrain.at(0,12),1,4)
+			dispatch(campaign.terrain.at(0,12),1)
 
 func advance(real_dt: float, move: Vector3, held: Dictionary, tapped: Dictionary):
 	if result != "":
@@ -952,10 +1183,13 @@ func advance(real_dt: float, move: Vector3, held: Dictionary, tapped: Dictionary
 	banner_time -= real_dt
 	move_time -= real_dt
 	play_time += real_dt
+	celebration=maxf(0,celebration-real_dt)
 	notice_time -= real_dt
 	_slow -= real_dt
 	_stop -= real_dt
 	time_scale = 0.045 if _stop > 0 else (lerpf(1,_slow_scale,smoothstep(0,0.09,_slow)) if _slow > 0 else 1.0)
+	if celebration>0:
+		time_scale=minf(time_scale,lerpf(1,0.32,smoothstep(0,0.65,celebration)))
 	var dt := real_dt*time_scale
 	elapsed += dt
 	invincible -= dt
@@ -983,9 +1217,10 @@ func advance(real_dt: float, move: Vector3, held: Dictionary, tapped: Dictionary
 		result = "win"
 	if result != "":
 		arrows.clear()
+		volleys.clear()
 
 func grade() -> String:
-	var points := 48 + mini(25, kills / 4) + int(15 * hp/max_hp) + int(friends * 0.16)
+	var points := 48 + mini(25, kills / 4) + int(15 * hp/max_hp) + mini(15,int(15.0*friends/ALLIES))
 	points -= (6 if routed else 0) + (6 if camp_lost else 0)
 	return "S" if points >= 88 else ("A" if points >= 70 else ("B" if points >= 54 else "C"))
 
@@ -999,9 +1234,16 @@ const FIELDS = ["player", "face", "hp", "rage", "kills", "record", "friends", "r
 
 func snapshot() -> Dictionary:
 	var data := {"units": [], "rng": _rng.state,"campaign":campaign.snapshot(),"build":build.loadout}
+	data.forts=[]
+	for fort in campaign.terrain.forts:
+		data.forts.append(fort.snapshot())
+	data.volleys=volleys
+	data.claimed=claimed
+	data.celebration=celebration
+	data.rally_in=_rally_in
 	data.squads=[]
 	for group in squads:
-		data.squads.append([group.first,group.station,group.reserve,group.damage_credit,group.narrow])
+		data.squads.append([group.first,group.station,group.reserve,group.damage_credit,group.narrow,group.size,group.archers,group.reload,group.base,group.departing])
 	for field in FIELDS:
 		data[field] = get(field)
 	for u in units:
@@ -1017,6 +1259,26 @@ func restore(data: Dictionary):
 		move_set = Move.new(hero,action,combo)
 	Build.restore(self,data)
 	_rng.state = data.rng
+	if data.campaign.get("map_revision",1)<3:
+		for row in data.units:
+			if row[19]==5:
+				boss.restore(row)
+				break
+		lock=-1
+		friends=ALLIES
+		routed=false
+		campaign.restore(self,data.campaign)
+		return
+	claimed=data.claimed
+	celebration=data.celebration
+	volleys=data.volleys.duplicate(true)
+	_rally_in=data.rally_in
+	for i in data.forts.size():
+		var fort=campaign.terrain.forts[i]
+		var closed:bool=fort.hp>0
+		fort.restore(data.forts[i])
+		if closed!=(fort.hp>0):
+			campaign.terrain.refresh_fort(i)
 	if units.size()>data.units.size():
 		units.resize(data.units.size())
 	for i in data.units.size():
@@ -1024,17 +1286,20 @@ func restore(data: Dictionary):
 			units.append(Unit.new((i-1)%4, Vector3.ZERO, 0))
 		units[i].restore(data.units[i])
 	campaign.restore(self,data.campaign)
-	if data.has("squads"):
-		squads.clear()
-		for row in data.squads:
-			var group:=Squad.new(row[0],row[1],units[row[0]].kind==4)
-			group.reserve=row[2]
-			group.damage_credit=row[3]
-			group.narrow=row[4] if row.size()>4 else false
-			_measure(group)
-			squads.append(group)
-	else:
-		for first in range(ENEMIES+ALLIES+1,units.size()-SQUAD_SIZE+1,SQUAD_SIZE):
-			squads.append(Squad.new(first,-1,false))
+	squads.clear()
+	for row in data.squads:
+		var group:=Squad.new(row[0],row[1],units[row[0]].kind==4)
+		group.reserve=row[2]
+		group.damage_credit=row[3]
+		group.narrow=row[4]
+		group.size=row[5]
+		group.archers=row[6]
+		group.reload=row[7]
+		group.base=row[8]
+		group.departing=row[9]
+		if group.first==ENEMIES:
+			escort=group
+		_measure(group)
+		squads.append(group)
 	_orders_in=0
 	_order_dt=0
