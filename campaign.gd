@@ -1,4 +1,7 @@
 extends RefCounted
+const LOOKOUT:=[90,99,108,117,126]
+const ROCK_DELAY:=1.35
+const ROCK_TRAVEL:=2.2
 const COLUMN:=["孔秀","孟坦","韩福","卞喜","王植","秦琪"]
 const STATIONS:=["东岭关","洛阳","洛阳","汜水关","荥阳","黄河渡"]
 const CROSSING:=[0,1,1,2,3,4]
@@ -48,6 +51,10 @@ var duel:=false
 var ram_z:=-12.0
 var ram_hits:=0
 var ram_kick:=0.0
+var rock_time:=-1.0
+var rock_hit:=false
+var rock_victims:=PackedInt32Array()
+var salvo_from:=PackedVector3Array()
 var volley:=0.0
 var impact_at:=Vector3.ZERO
 var _salvo:=1.2
@@ -82,11 +89,11 @@ func setup(b)->void:
 	_deploy(b)
 	match b.stage:
 		0:
-			objective="夺西坡烽台 · 近台压制守兵"
-			_say("孙坚：关下飞矢如雨！谁替我夺下西坡？","军士：走左边山道，先断敌人的号火！")
+			objective="沿西坡夺烽台 · 解除崖上弓阵"
+			_say("孙坚：关下飞矢如雨！谁替我夺下西坡？","军士：走左边山道！斩弓手能削弱齐射，夺旗就能停箭！")
 		1:
 			objective="择一路 · 东岭断骑兵 / 西营断齐射"
-			_say("公孙瓒：东岭战鼓催骑，西营旗号引箭。","张飞：先拔一处！想稳妥，就把两翼都挑了！")
+			_say("公孙瓒：东岭战鼓催骑，西营旗号引箭。","张飞：东坡有滚石！躲开红线，破鼓就能断了它！")
 		2:
 			_rival(b)
 		3:
@@ -119,17 +126,39 @@ func _deploy(b)->void:
 				z=-11.0-rank*59
 				if i%5<2:
 					x=flank*(17+fmod(col,10.0)*1.4)
+		for attempt in 18:
+			if terrain.margin_at(x,z)>0.9:
+				break
+			x=rng.randf_range(-28,28)
+		if b.stage==1 and x>11 and z>-18 and z<-1:
+			var center:=lerpf(19,15.5,clampf((z+17)/14.5,0,1))
+			if i%3==0:
+				x=center+flank*rng.randf_range(2.6,3.5)
+			else:
+				x=rng.randf_range(-2,2)
+				z=rng.randf_range(-51,-34)
+		if b.stage==0 and x<-9 and z>-21 and z<-4 and i%3!=0:
+			x=rng.randf_range(15,22)
+			z=rng.randf_range(-40,-29)
 		var u=b.units[i]
+		if b.stage==0 and i in LOOKOUT:
+			x=-14.6
+			z=-20.4+LOOKOUT.find(i)*1.2
+			u.face=Vector3.RIGHT
 		u.pos=terrain.constrain(Vector3(x,0,z),0.5)
 		_ranks.append(u.pos)
 		_station.append(post)
 	for i in range(b.ENEMIES,b.ENEMIES+b.ALLIES):
 		var u=b.units[i]
 		if b.stage==2:
-			u.pos=terrain.at((i%2*2-1)*(13+i%16),11+float(i%5))
+			u.pos=terrain.constrain(Vector3((i%2*2-1)*(13+i%16),0,11+float(i%5)),0.45)
 		else:
 			u.pos=terrain.constrain(u.pos,0.45)
 func hold(b,i:int,u)->bool:
+	if b.stage==0 and b.point==0 and i in LOOKOUT:
+		u.face=(b.player-u.pos).slide(Vector3.UP).normalized()
+		u.moving=false
+		return true
 	if b.stage==2 and u.kind==4:
 		u.moving=false
 		return true
@@ -211,7 +240,7 @@ func _ride(b)->void:
 		b.reinforce(terrain.at(p.x,p.y+6),[0,0,1,2,3,1,2][i],84)
 	if i==3 or i==6:
 		_boss(b,"夏侯恩" if i==3 else "张郃",terrain.at(p.x,p.y),1240 if i==3 else 1860)
-func _target(b)->Vector3:
+func destination(b)->Vector3:
 	if boss_active:
 		return b.boss.pos
 	match b.stage:
@@ -236,22 +265,11 @@ func _target(b)->Vector3:
 func wing(east:bool)->Vector3:
 	return terrain.at(19,-19) if east else terrain.at(-23,-27)
 func goal(b)->Vector3:
-	if b.stage==1:
-		if b.point==0 and b.player.x < -4 and b.player.z>-13 and b.player.x>-19:
-			return terrain.at(-21,-9)
-		if b.point==1 and b.player.z>-31 and b.player.x>2 and flank==1:
-			return terrain.at(0,-26)
-		if b.point==3 and b.player.z<-29 and b.player.x>3:
-			return terrain.at(0,-34)
-	if b.stage==2 and _opened>0:
-		var gate:Vector2=terrain.PASSES[_opened-1]
-		if b.player.z>gate.y-0.8:
-			return terrain.at(gate.x,gate.y-3.5)
-	if b.stage==3:
-		var bridge:int=RAIDS[mini(6,b.point/2)][1]
-		if b.point%2==0 and b.player.z>-9.0:
-			return terrain.at(bridge,-12.5 if absf(b.player.x-bridge)<4 or b.player.z<0 else 0)
-	return _target(b)
+	var target:=destination(b)
+	if b.stage==3 and b.point%2==0 and b.player.z>-9:
+		var bridge:float=RAIDS[mini(6,b.point/2)][1]
+		target=terrain.at(bridge,-12.5 if absf(b.player.x-bridge)<2 else 3)
+	return terrain.waypoint(b.player,target,true)
 func damage_scale(b,by_player:bool)->float:
 	if not boss_active or (duel and not by_player):
 		return 0
@@ -285,7 +303,9 @@ func _outpost(b,power:float,radius:float)->bool:
 	b.effect.emit("spark",p+Vector3.UP*2,Vector3.UP,4.0)
 	if effort<WING_POWER:
 		return true
-	if not east:
+	if east:
+		rock_time=-1
+	else:
 		volley=0
 	if flank==0:
 		flank=1 if east else -1
@@ -322,7 +342,7 @@ func strike(b,power:float,radius:float)->bool:
 		return true
 	if won or boss_active:
 		return false
-	var target:=_target(b)
+	var target:=destination(b)
 	var distance:float=b.player.distance_to(target)
 	var heavy:bool=b.action=="heavy" or b.action=="musou"
 	if b.stage==0 and b.point==2 and distance<=5 and heavy and ram_kick<=0:
@@ -366,7 +386,7 @@ func _open(b)->void:
 	terrain.opened=_opened
 	b.sound.emit("kill")
 func _capture(b,dt:float,seconds:float)->bool:
-	if b.player.distance_to(_target(b))>4.8:
+	if b.player.distance_to(destination(b))>4.8:
 		return false
 	var pressure:=0
 	for u in b.units:
@@ -381,6 +401,50 @@ func _recover(b,amount:float)->void:
 	b.hp=minf(b.max_hp,b.hp+amount)
 	b.rage=minf(100,b.rage+22)
 	b.sound.emit("parry")
+func rock_position(elapsed:float)->Vector3:
+	var t:=clampf((elapsed-ROCK_DELAY)/ROCK_TRAVEL,0,1)
+	var f:=t*(0.4+0.6*t)
+	return terrain.at(lerpf(19,15.5,f),lerpf(-17,-2.5,f))
+func _rockfall(b,dt:float)->void:
+	if b.point>=4 or drum>=WING_POWER:
+		rock_time=-1
+		return
+	if rock_time<0:
+		if b.player.x<12 or b.player.x>23 or b.player.z>1 or b.player.z<-18:
+			return
+		rock_time=0
+		rock_hit=false
+		rock_victims.clear()
+		b.sound.emit("heavy")
+		return
+	var previous:=rock_time
+	rock_time+=dt
+	if previous>=ROCK_DELAY+ROCK_TRAVEL:
+		if rock_time>=ROCK_DELAY+ROCK_TRAVEL+2:
+			rock_time=-1
+		return
+	var before:=rock_position(previous)
+	if rock_time<ROCK_DELAY:
+		return
+	var after:=rock_position(rock_time)
+	var nearest:=Geometry3D.get_closest_point_to_segment(b.player,before,after) if before!=after else after
+	if not rock_hit and nearest.distance_squared_to(b.player)<3.24:
+		rock_hit=true
+		b._incoming(null,28)
+		b.effect.emit("slam",nearest,Vector3.UP,2.0)
+	if after==before:
+		return
+	for i in range(b.ENEMIES+b.ALLIES):
+		var unit=b.units[i]
+		if unit.hp<=0 or absf(unit.pos.x-after.x)>5.5 or i in rock_victims:
+			continue
+		var hit:=Geometry3D.get_closest_point_to_segment(unit.pos,before,after)
+		if hit.distance_squared_to(unit.pos)<3.24:
+			rock_victims.append(i)
+			b._damage(unit,48,Vector3(-2,0,9),false)
+			b.effect.emit("spark",unit.pos+Vector3.UP,Vector3.UP,1.5)
+func _in_barrage(p:Vector3)->bool:
+	return absf(p.x)<6 and p.z<=2 and p.z>=-31
 func _defense(b,dt:float)->void:
 	var pass_fire:bool=b.stage==2 and b.point in [1,2,4] and not fire_broken and (boss_active or stockade)
 	var signal_fire:bool=b.stage==0 and b.point==0
@@ -393,17 +457,39 @@ func _defense(b,dt:float)->void:
 		if volley<=0:
 			b.effect.emit("slam",impact_at,Vector3.DOWN,4.0)
 			if b.player.distance_squared_to(impact_at)<16 or (b._dodge_time>0 and b._dodge_origin.distance_squared_to(impact_at)<16):
-				b._incoming(null,21 if b.point==4 else 14)
+				var damage:=3*salvo_from.size() if signal_fire else (21 if b.point==4 else 14)
+				b._incoming(null,damage)
+			if signal_fire:
+				for i in range(b.ENEMIES,b.ENEMIES+b.ALLIES):
+					var ally=b.units[i]
+					if ally.hp>0 and ally.pos.distance_squared_to(impact_at)<16:
+						b._damage(ally,3*salvo_from.size(),Vector3.ZERO,false)
 			_salvo=2.7 if signal_fire else 1.8
 		return
-	if signal_fire and (absf(b.player.x)>7.5 or b.player.z>2):
-		return
+	var aim:Vector3=b.player
+	if signal_fire and not _in_barrage(aim):
+		for i in range(b.ENEMIES,b.ENEMIES+b.ALLIES):
+			var ally=b.units[i]
+			if ally.hp>0 and _in_barrage(ally.pos):
+				aim=ally.pos
+				break
+		if not _in_barrage(aim):
+			return
 	if pass_fire and b.point==1 and b.player.distance_squared_to(b.boss.pos)>18*18:
 		return
 	_salvo-=dt
 	if _salvo<=0:
+		salvo_from.clear()
+		if signal_fire:
+			for i in LOOKOUT:
+				var archer=b.units[i]
+				if archer.hp>0 and archer.stun<=0 and archer.pos.distance_to(_ranks[i])<3:
+					salvo_from.append(archer.pos+Vector3.UP*1.45)
+			if salvo_from.is_empty():
+				_salvo=0.4
+				return
 		volley=1.18
-		impact_at=b.player
+		impact_at=aim
 		b.sound.emit("bow")
 func _counterattack(b)->void:
 	var trigger:=4.8 if b.point==5 else 11.0
@@ -438,6 +524,13 @@ func _siege(b,dt:float)->void:
 	match b.point:
 		0:
 			if _capture(b,dt,2.15):
+				volley=0
+				salvo_from.clear()
+				for i in LOOKOUT:
+					var archer=b.units[i]
+					if archer.hp>0:
+						archer.hp=0
+						archer.fall=0.55
 				b.point=1
 				_work=0
 				progress=0
@@ -445,7 +538,7 @@ func _siege(b,dt:float)->void:
 				_say("军士：烽台已夺！靠近冲车，沿官道直抵城门！")
 				_recover(b,45)
 		1:
-			if b.player.distance_to(_target(b))>6.0:
+			if b.player.distance_to(destination(b))>6.0:
 				return
 			var defenders:=0
 			for u in b.units:
@@ -537,7 +630,7 @@ func _return_to_bridge(b)->void:
 	_ride(b)
 func _sortie(b,dt:float)->void:
 	if b.point%2==1:
-		if b.player.distance_to(_target(b))<=4.0:
+		if b.player.distance_to(destination(b))<=4.0:
 			b.point+=1
 			_recover(b,60)
 			if b.point==RAIDS.size()*2:
@@ -590,6 +683,8 @@ func tick(b,dt:float)->void:
 	if _timer<=0 and dialogue!="":
 		_say(_reply)
 	ram_kick=maxf(0,ram_kick-dt)
+	if b.stage==1:
+		_rockfall(b,dt)
 	_defense(b,dt)
 	if b.hp<=0:
 		return
@@ -619,19 +714,23 @@ func tick(b,dt:float)->void:
 				volley=0
 				objective="雪谷赴约 · 入阵单挑吕布"
 				_say("吕布：尔等既夺我军旗，可敢入谷一战？")
-			if b.point==4 and b.player.distance_to(_target(b))<6.5:
+			if b.point==4 and b.player.distance_to(destination(b))<6.5:
 				_challenge(b)
 		2:
 			if stockade:
 				if fire_broken:
 					_victory(b)
-			elif b.player.distance_to(_target(b))<3.5:
+			elif b.player.distance_to(destination(b))<3.5:
 				won=true
 				progress=1
 				_say("关羽：大哥，云长来了！")
 		3:_sortie(b,dt)
 func snapshot()->Dictionary:
 	var data:={"boss_health":_boss_health,"drum":drum,"beacon":beacon,"flank":flank}
+	data.rock_time=rock_time
+	data.rock_hit=rock_hit
+	data.rock_victims=rock_victims.duplicate()
+	data.salvo_from=salvo_from.duplicate()
 	data.stockade=stockade
 	data.fire_broken=fire_broken
 	for field in FIELDS:
@@ -641,6 +740,10 @@ func restore(b,data:Dictionary)->void:
 	for field in FIELDS:
 		set(field,data[field])
 	_boss_health=data.boss_health
+	rock_time=data.get("rock_time",-1.0)
+	rock_hit=data.get("rock_hit",false)
+	rock_victims=data.get("rock_victims",PackedInt32Array())
+	salvo_from=data.get("salvo_from",PackedVector3Array())
 	stockade=data.stockade
 	fire_broken=data.fire_broken
 	drum=data.drum

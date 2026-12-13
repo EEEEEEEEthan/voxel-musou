@@ -189,6 +189,47 @@ func _summary():
 	else:
 		text("武将阵亡，整军再战。",88,318,22,GOLD)
 
+func _map_strip(c:Vector2,a:Vector2,b:Vector2,r:float,tint:Color)->void:
+	var axis:=(b-a).normalized()
+	var closest:=a-axis*a.dot(axis)
+	var limit:=80-r
+	if closest.length_squared()>limit*limit:
+		return
+	var span:=sqrt(limit*limit-closest.length_squared())
+	var start:=maxf(-span,a.dot(axis))
+	var end:=minf(span,b.dot(axis))
+	if start>end:
+		return
+	var first:=c+closest+axis*start
+	var last:=c+closest+axis*end
+	draw_circle(first,r,tint)
+	if first!=last:
+		draw_line(first,last,tint,2*r)
+		draw_circle(last,r,tint)
+func _map_land(c:Vector2,origin:Vector2,angle:float,zoom:float,land)->void:
+	var offset:=(-origin).rotated(angle)*zoom
+	var transform:=Transform2D(angle,Vector2.ZERO).scaled(Vector2.ONE*zoom)
+	transform.origin=offset
+	if land.stage==3:
+		_map_strip(c,transform*Vector2(-36,-6),transform*Vector2(36,-6),7,Color("30647a"))
+	for layer in 2:
+		for i in land.lanes.size():
+			var line:Vector4=land.lanes[i]
+			var a:=transform*Vector2(line.x,line.y)
+			var b:=transform*Vector2(line.z,line.w)
+			if layer==1 and a==b:
+				continue
+			var radius:float=land.widths[i]*zoom if layer==0 else 1.1
+			_map_strip(c,a,b,radius,Color("635845") if layer==0 else Color("a28e65"))
+	for wall:AABB in land.walls:
+		var q:=wall.get_center()
+		var half:=Vector2(wall.size.x*0.5,0)
+		_map_strip(c,transform*(Vector2(q.x,q.z)-half),transform*(Vector2(q.x,q.z)+half),1.1,Color("201d23"))
+	for i in range(land.opened,land.doors.size()):
+		var door:AABB=land.doors[i]
+		var q:=door.get_center()
+		var half:=Vector2(door.size.x*0.5,0)
+		_map_strip(c,transform*(Vector2(q.x,q.z)-half),transform*(Vector2(q.x,q.z)+half),1.5,RED)
 func _radar():
 	var b = game.b
 	var c := Vector2(1159,118)
@@ -197,16 +238,32 @@ func _radar():
 	draw_arc(c,46,0,TAU,64,Color(WHITE,0.15),1,true)
 	var angle: float = game.camera.yaw
 	var origin := Vector2(b.player.x,b.player.z)
-	for i in range(0,b.units.size(),3):
+	_map_land(c,origin,angle,1.65,b.campaign.terrain)
+	for i in range(0,b.units.size(),8):
 		var u = b.units[i]
 		if u.hp <= 0:
 			continue
-		var d := (Vector2(u.pos.x,u.pos.z)-origin).rotated(angle)*1.45
+		var d := (Vector2(u.pos.x,u.pos.z)-origin).rotated(angle)*1.65
 		if d.length_squared() < 78*78:
-			draw_rect(Rect2(c+d,Vector2(3,3)),JADE if u.kind == 4 else Color("f4523a"))
-	var p: Vector3 = b.goal()
-	var marker := (Vector2(p.x,p.z)-origin).rotated(angle)*1.45
-	draw_circle(c+marker.limit_length(76),6,GOLD)
+			draw_rect(Rect2(c+d,Vector2(2,2)),JADE if u.kind == 4 else Color("f4523a"))
+	var campaign=b.campaign
+	if b.stage==1 and campaign.rock_time>=0 and campaign.rock_time<campaign.ROCK_DELAY+campaign.ROCK_TRAVEL:
+		var rock:Vector3=campaign.rock_position(campaign.rock_time)
+		var end:Vector3=campaign.rock_position(campaign.ROCK_DELAY+campaign.ROCK_TRAVEL)
+		var start:=(Vector2(rock.x,rock.z)-origin).rotated(angle)*1.65
+		_map_strip(c,start,(Vector2(end.x,end.z)-origin).rotated(angle)*1.65,2.4,RED)
+		draw_circle(c+start.limit_length(76),4,WHITE)
+	if campaign.volley>0:
+		var aim:Vector3=campaign.impact_at
+		var danger:=(Vector2(aim.x,aim.z)-origin).rotated(angle)*1.65
+		if danger.length()<72:
+			draw_arc(c+danger,6.6,0,TAU,24,Color("ff5629"),2,true)
+	var p:Vector3=b.goal()
+	var marker := (Vector2(p.x,p.z)-origin).rotated(angle)*1.65
+	var route:=marker.limit_length(76)
+	for j in range(10,int(route.length()),6):
+		draw_circle(c+route.normalized()*j,1.4,GOLD)
+	draw_circle(c+route,4,GOLD)
 	draw_colored_polygon([c+Vector2(0,-9),c+Vector2(6,6),c+Vector2(0,3),c+Vector2(-6,6)],WHITE)
 	var north := c+Vector2.UP.rotated(angle)*92
 	mid("北",north.x,north.y+5,14,GOLD,3)
@@ -217,7 +274,12 @@ func _target(p: Vector3, caption: String, locked: bool):
 	if cam.is_position_behind(p):
 		where.x = 70 if where.x > 640 else 1210
 	where.y = clampf(where.y,128,524)
-	where.x = clampf(where.x,87,1189)
+	where.x=clampf(where.x,87,1189)
+	if not locked:
+		if where.x<480:
+			where.y=maxf(where.y,194)
+		elif where.x>1000:
+			where.y=maxf(where.y,258)
 	if locked:
 		draw_arc(where,16,0,TAU,24,WHITE,2,true)
 	else:
@@ -263,6 +325,10 @@ func _hud():
 	if b.campaign.boss_active and b.boss.hp > 0:
 		mid(("单 挑" if b.campaign.duel else "敌 将")+"   /   "+b.campaign.boss_name,640,59,19,WHITE,5)
 		bar(460,69,360,13,b.boss.hp/b.enemy_hp,Color("ed4739"))
+	if mode==1 and b.campaign.rock_time>=0 and b.campaign.rock_time<b.campaign.ROCK_DELAY:
+		mid("东岭滚石 · 让开红线",640,154,22,GOLD,4)
+	elif mode==0 and b.campaign.volley>0:
+		mid("崖上齐射 · 离开红圈",640,154,22,GOLD,4)
 	var goal: Vector3 = b.goal()
 	if mode==2 and b.point in [2,4] and b.campaign.boss_active and not b.campaign.fire_broken:
 		var fire:Vector3=b.campaign.fire_post(b.point)
@@ -276,7 +342,7 @@ func _hud():
 			var post:Vector3=b.campaign.wing(east)
 			var dist:=ceili(post.distance_to(b.player))
 			if dist>5 and (b.point==0 or dist<23):
-				_target(post+Vector3.UP*5.5,("东鼓 · 断骑 " if east else "西旗 · 断箭 ")+str(dist)+"m",false)
+				_target(post+Vector3.UP*5.5,("东鼓 · 停滚石断骑 " if east else "西旗 · 断箭 ")+str(dist)+"m",false)
 	if goal.distance_to(b.player)>5.8 and not (mode==1 and b.point==0):
 		_target(goal + Vector3.UP*3.6,"%d m"%ceili(goal.distance_to(b.player)),false)
 	if b.lock >= 0:

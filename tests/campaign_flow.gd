@@ -12,6 +12,8 @@ func _ready()->void:
 			field.tick(0,0,b)
 		_check_land(b,c)
 		_check_route(b,c,field)
+		if stage<2:
+			_check_hazards(stage,field)
 	field.free()
 	await get_tree().process_frame
 	get_tree().current_scene.quit_game()
@@ -113,3 +115,52 @@ func _check_route(b,c,field)->void:
 		2:assert(seen==c.COLUMN)
 		3:assert(returning==c.RAIDS.size() and attacks>0 and not seen.is_empty())
 	print("战役 ",b.stage," 通行 ",roundi(marched)," 米，交战主将 ",seen,"，回桥 ",returning)
+func _check_hazards(stage:int,field)->void:
+	var b=load("res://battle.gd").new(stage,1,1)
+	var c=b.campaign
+	if stage==0:
+		b.player=c.terrain.at(0,-10)
+		for i in c.LOOKOUT:
+			assert(b.units[i].kind==2 and b.units[i].pos.y>b.player.y)
+		c.tick(b,2)
+		var strength:int=c.salvo_from.size()
+		assert(strength==c.LOOKOUT.size())
+		field.tick(1,0,b)
+		var ally=b.units[b.ENEMIES]
+		ally.pos=b.player
+		var health:float=ally.hp
+		c.tick(b,c.volley)
+		assert(ally.hp<health)
+		b.units[c.LOOKOUT.front()].hp=0
+		c.tick(b,3)
+		assert(c.salvo_from.size()<strength and c.volley>0)
+		b.player=c.destination(b)
+		for i in 35:
+			c.tick(b,0.2)
+		assert(b.point>0 and c.volley<=0)
+	else:
+		b.player=c.rock_position(c.ROCK_DELAY+c.ROCK_TRAVEL*0.5)
+		var health:float=b.hp
+		c.tick(b,0.1)
+		c.tick(b,c.ROCK_DELAY*0.5)
+		field.tick(1,0,b)
+		assert(c.rock_time>=0 and b.hp==health)
+		var state:Dictionary=c.snapshot()
+		b.player=c.terrain.at(0,-8)
+		c.tick(b,c.ROCK_TRAVEL)
+		assert(b.hp==health)
+		c.restore(b,state)
+		b.player=c.rock_position(c.ROCK_DELAY+c.ROCK_TRAVEL*0.5)
+		var foe=b.units[1]
+		foe.pos=b.player
+		foe.hp=100
+		var previous:float=foe.hp
+		for i in 30:
+			c.tick(b,0.1)
+		assert(b.hp<health and c.rock_hit)
+		assert(foe.hp<previous and foe.hp>0 and 1 in c.rock_victims)
+		b.player=c.wing(true)
+		b.action="heavy"
+		c.strike(b,c.WING_POWER*2,5)
+		c.tick(b,0.1)
+		assert(c.drum>=c.WING_POWER and c.rock_time<0)

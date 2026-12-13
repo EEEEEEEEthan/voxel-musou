@@ -557,7 +557,7 @@ func _advance_unit(i: int, u: Unit, dt: float):
 	var target := units[u.target] if u.target >= 0 else null
 	var aim := target.pos if target else player
 	if ally and not target:
-		aim = goal()
+		aim=campaign.destination(self)
 	var dist := aim.distance_to(u.pos)
 	u.wait -= dt
 	u.moving = false
@@ -581,7 +581,8 @@ func _advance_unit(i: int, u: Unit, dt: float):
 		if u.wind <= 0:
 			_release(u,i,target)
 	else:
-		u.face = (aim - u.pos).slide(Vector3.UP).normalized()
+		var heading:Vector3=campaign.terrain.waypoint(u.pos,aim) if dist>4 and not campaign.duel else aim
+		u.face=(heading-u.pos).slide(Vector3.UP).normalized()
 		if (not ally or target) and dist < REACH[u.kind] and u.wait <= 0:
 			# 限制同时攻击玩家的兵数，保证每个危险动作都能读到前摇。
 			if target or u == boss or threats.size() < 6:
@@ -619,6 +620,8 @@ func reinforce(origin: Vector3, kind: int, count: int):
 	# 重用退场单位的槽位，不打乱锁定和友军引用，也不增加实例上限。
 	var sent := 0
 	for i in ENEMIES:
+		if stage==0 and point==0 and i in campaign.LOOKOUT:
+			continue
 		if units[i].hp > 0 or units[i].fall > 0 or i == lock:
 			continue
 		var p := origin + Vector3((sent%12-5.5)*1.15,0,-floorf(sent/12.0)*1.22)

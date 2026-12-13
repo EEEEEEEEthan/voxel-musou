@@ -83,6 +83,10 @@ func _ready():
 	get_tree().auto_accept_quit = false
 	headless = DisplayServer.get_name() == "headless"
 	var args := OS.get_cmdline_user_args()
+	for arg in args:
+		if arg.begins_with("--test="):
+			save_path="user://test_campaign.dat"
+			break
 	if "test" in args or "replay" in args:
 		save_path = "user://test_campaign.dat" if "test" in args else "user://replay.dat"
 		replay = load("res://playtest.gd").new()

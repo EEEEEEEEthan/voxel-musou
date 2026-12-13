@@ -229,28 +229,50 @@ func _shadow(x: float, z: float, w: float, d: float, length: float) -> void:
 		_paint(x + k * dx, z + k * 0.7, w, d, Color(0.12, 0.105, 0.24, 0.54 - 0.027 * k))
 
 
+func _outcrop(x:float,z:float,edge:float,stone:Color,cap:Color)->void:
+	var y:float=_terrain.height(Vector3(x,0,z))
+	var w:=minf(-edge*1.18,_rand(1.2,3.4))
+	var d:=minf(-edge*1.18,_rand(1,3))
+	var h:=_rand(0.3,2.3)+minf(3,-edge*0.09)
+	_box(x,y+h*0.5-5,z,w,h+10,d,_tint(stone,0.14))
+	_box(x,y+h,z,w+0.12,0.54,d+0.12,_tint(cap,0.08))
+	var grove:=sin(x*0.087+z*0.12)+cos(z*0.094-x*0.05)
+	if edge>-4 or grove<_rand(-0.7,2.3):
+		return
+	var size:=_rand(0.32,0.86)
+	var pine:=_stage==1 or _stage==2
+	var leaf:=_tint([Color("c07620"),Color("284356"),Color("365637"),Color("813b29")][_stage],0.24)
+	_box(x,y+h+2*size,z,0.65*size,5*size,0.65*size,BEAM)
+	for i in 3:
+		var span:float=(5.6-i*1.55 if pine else 5.8-i*0.96)*size
+		var top:=y+h+(3.7+i*1.6)*size
+		var shift:=0.0 if pine else _rand(-1.1,1.1)
+		_box(x+shift,top,z,span,2.1*size,span,_tint(leaf))
+		if _stage==1:
+			_box(x,top+size,z,span+0.1,0.4*size,span+0.1,SNOW)
 func _paint_field() -> void:
 	_ground = Image.create_empty(GROUND.size.x, GROUND.size.y, false, Image.FORMAT_RGBA8)
 	_shade = Image.create_empty(GROUND.size.x, GROUND.size.y, false, Image.FORMAT_RGBA8)
 	_ground.fill(_soil)
 	for i in 5200:
 		_paint(_rand(-56, 56), _rand(-90, 27), _rand(0.5, 5), _rand(0.25, 2), _tint(_soil, 0.09))
-	for i in range(-180, 54):
-		var z := i * 0.5
-		var center:float=_terrain.road_x(z)
-		if _stage!=2:
-			for side in [-1,1]:
-				var flank:float=side*_terrain.flank_x(z)
-				_paint(flank,z,5.2,0.5,_tint(_soil.lerp(_road,0.78),0.05))
-				_paint(flank+1.3,z,0.5,0.5,_road.darkened(0.1))
-		var width := 11.0 + 2.0 * cos(z * 0.23) + _rand(0, 3)
-		_paint(center, z, width + 3, 0.5, _soil.lerp(_road, 0.55))
-		_paint(center, z, width, 0.5, _tint(_road, 0.024))
-		for side in [-1, 1]:
-			_paint(center + side * 3.8, z, 2.4, 0.5, _road.lightened(0.055))
-			for rut in [-1, 1]:
-				if _rng.randf() < 0.85:
-					_paint(center + side * 3.8 + rut * 0.91, z, 0.25, 0.5, _road.darkened(_rand(0.06, 0.15)))
+	for z in range(-96,32):
+		for x in range(-64,64):
+			var edge:float=_terrain.margin_at(x,z)
+			if edge<0:
+				var stone:=_stone.darkened(0.29) if edge>-5 else _stone
+				var cap:=SNOW if _stage==1 else _soil.lerp(_grass,0.35)
+				var tint:=stone.lerp(cap,smoothstep(4,14,-edge))
+				_paint(x,z,1,1,_tint(tint,0.11))
+				if edge<-3 and _rng.randf()<0.14 and not (_stage==3 and absf(z+6)<6) and not (_stage<2 and z<-57):
+					_outcrop(x,z,edge,stone,tint)
+				continue
+			var road:float=_terrain.trail_at(x,z)
+			if road<1.3:
+				var mix:=smoothstep(-1,1.3,road+_rand(-0.7,0.7))
+				_paint(x,z,1,1,_tint(_road.lerp(_soil,mix),0.06))
+				if absf(road+1.3)<0.5:
+					_paint(x,z,0.8,0.8,_road.darkened(0.14))
 	for i in 9500:
 		var x := _rand(-40, 40)
 		var z := _rand(-78, 18)
@@ -288,6 +310,8 @@ func _fieldworks()->void:
 		_shadow(wall.get_center().x,z,wall.size.x,1.2,2.3)
 		for j in span:
 			var x:=wall.position.x+(j+0.5)*step
+			if _terrain.margin_at(x,z)<-0.5:
+				continue
 			var y:float=_terrain.height(Vector3(x,0,z))
 			var h:=_rand(2.65,3.24)
 			_box(x,y+h*0.5-0.25,z,step*0.9,h+0.5,0.82,_tint(WOOD,0.26))
@@ -631,7 +655,7 @@ func _cover() -> void:
 		var z := _rand(-56, 18)
 		var batch := Batch.SOLID if i < 150 else Batch.DETAIL
 		var y:float=_terrain.height(Vector3(x,0,z))
-		if absf(x-_terrain.road_x(z))>_rand(5,12):
+		if _terrain.trail_at(x,z)>0.5:
 			var h := _rand(0.14, 0.41)
 			var c := _tint(_grass, 0.24)
 			_paint(x, z, 0.95, 0.48, _soil.darkened(0.2))

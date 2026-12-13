@@ -16,7 +16,7 @@ var _marks:=0
 func build(terrain)->void:
 	_terrain=terrain
 	_props=_batch(320,false)
-	_runes=_batch(160,true)
+	_runes=_batch(240,true)
 func _batch(capacity:int,glow:bool)->MultiMesh:
 	var material:=StandardMaterial3D.new()
 	material.vertex_color_use_as_albedo=true
@@ -75,8 +75,14 @@ func sync(b,t:float)->void:
 	match b.stage:
 		0:
 			_ram(c)
+			for j in 6:
+				var lip:Vector3=_terrain.at(-13.8,-21+j*1.2)
+				_box(lip,0,0.25,0,0.55,0.9,1.18,WOOD)
+				_box(lip,0,0.78,0,0.6,0.16,0.94,RED if b.point==0 else JADE)
 			_standard(_terrain.at(-19,-18),RED if b.point==0 else JADE,t)
 		1:
+			if c.rock_time>=0:
+				_rolling_stone(c,t)
 			if b.point<4:
 				if c.drum<c.WING_POWER:
 					_drum(c.wing(true))
@@ -112,7 +118,9 @@ func sync(b,t:float)->void:
 			_raid(b,t)
 	if c.volley>0:
 		_ring(c.impact_at,4.0,0,28,FIRE)
-		for j in 15:
+		if b.stage==0:
+			_cliff_volley(c)
+		for j in (0 if b.stage==0 else 15):
 			var angle:=j*2.4
 			var pos:Vector3=c.impact_at+Vector3(sin(angle),0,cos(angle))*sqrt(j)
 			pos.y=_terrain.height(pos)+c.volley*14
@@ -127,6 +135,37 @@ func sync(b,t:float)->void:
 		_light(marker+Vector3.UP*0.85,Vector3(0.55,0.55,0.2),CREAM,Basis(Vector3.BACK,PI*0.25))
 	_props.visible_instance_count=_count
 	_runes.visible_instance_count=_marks
+func _cliff_volley(c)->void:
+	var f:=clampf(1.0-c.volley/1.18,0,1)
+	for j in c.salvo_from.size()*3:
+		var origin:Vector3=c.salvo_from[j%c.salvo_from.size()]
+		var dest:Vector3=c.impact_at+Vector3(sin(j*2.4),0,cos(j*2.4))*sqrt(j)
+		dest.y=_terrain.height(dest)
+		var pos:=origin.lerp(dest,f)+Vector3.UP*20*f*(1-f)
+		var axis:=dest-origin+Vector3.UP*20*(1-2*f)
+		var rotation:=Basis.looking_at(axis)
+		_light(pos,Vector3(0.07,0.07,1.3),GOLD,rotation)
+		_light(pos+axis.normalized()*0.64,Vector3(0.12,0.12,0.24),FIRE,rotation)
+func _rolling_stone(c,t:float)->void:
+	if c.rock_time>c.ROCK_DELAY+c.ROCK_TRAVEL:
+		return
+	var f:=maxf(0,(c.rock_time-c.ROCK_DELAY)/c.ROCK_TRAVEL)
+	var p:Vector3=c.rock_position(c.rock_time)
+	var axis:=Vector3(-0.24,0,1).normalized()
+	var side:=Vector3(axis.z,0,-axis.x)
+	for i in 24:
+		var center:Vector3=c.rock_position(c.ROCK_DELAY+c.ROCK_TRAVEL*sqrt(i/23.0))
+		if center.z<p.z:
+			continue
+		for sign_x in [-1,1]:
+			var point:Vector3=center+side*sign_x*1.65
+			point.y=_terrain.height(point)+0.17
+			_light(point,Vector3(0.18,0.13,0.72),FIRE if sin(t*9-i)>0 else GOLD,Basis.looking_at(axis))
+	var rot:=Basis(side,f*(0.4+0.6*f)*12)
+	p.y+=1.22
+	_box(p,0,0,0,2.15,1.9,2.0,Color("453947"),rot)
+	_box(p,0,0,0,1.68,2.28,1.76,Color("746368"),rot)
+	_box(p,0,0,0,1.65,1.48,2.45,Color("907a70"),rot)
 func _ring(center:Vector3,radius:float,ratio:float,count:int,color:Color)->void:
 	for i in count:
 		var angle:=TAU*i/count
