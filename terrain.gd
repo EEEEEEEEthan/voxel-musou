@@ -101,14 +101,15 @@ func _relief(x:float,z:float,road:float)->float:
 			h=shelf+terrace-yard
 			h+=5.2*_hill(x,z,-21.0,-15.0,6.5,5.5)+4.8*_hill(x,z,24.0,-46.0,6.5,5.5)
 		3:
-			h=11.5*_hill(x,z,-22.0,-42.0,9.0,8.0)+10.8*_hill(x,z,20.0,-57.0,10.0,9.0)
-			h+=9.4*_hill(x,z,18.0,-21.0,8.0,7.0)+8.8*_hill(x,z,-18.0,-28.0,8.0,7.0)
-			h+=7.6*_hill(x,z,0.0,-47.0,7.0,6.0)+6.8*_hill(x,z,-8.0,-58.0,6.5,7.0)
-			h+=5.2*_hill(x,z,10.0,-34.0,6.0,5.5)+4.6*_hill(x,z,-12.0,-52.0,6.0,6.0)
-			h-=3.6*_hill(x,z,0.0,-35.0,10.0,14.0)+2.8*_hill(x,z,22.0,-38.0,8.0,10.0)
-			h+=3.4*_hill(x,z,-23.0,-14.0,6.0,5.0)+3.2*_hill(x,z,23.0,-14.0,6.0,5.0)
+			h=14.2*_hill(x,z,-22.0,-42.0,8.0,7.0)+13.4*_hill(x,z,20.0,-57.0,8.5,8.0)
+			h+=12.0*_hill(x,z,18.0,-21.0,7.0,6.0)+11.2*_hill(x,z,-18.0,-28.0,7.0,6.0)
+			h+=10.0*_hill(x,z,0.0,-47.0,6.0,5.5)+9.2*_hill(x,z,-8.0,-58.0,5.5,6.0)
+			h+=8.0*_hill(x,z,10.0,-34.0,5.5,5.0)+7.4*_hill(x,z,-12.0,-52.0,5.5,5.5)
+			h+=6.2*_hill(x,z,8.0,-64.0,6.0,5.0)
+			h-=4.8*_hill(x,z,0.0,-35.0,9.0,12.0)+3.6*_hill(x,z,22.0,-38.0,7.0,9.0)+3.2*_hill(x,z,-20.0,-48.0,7.0,8.0)
+			h+=4.0*_hill(x,z,-23.0,-14.0,5.5,4.5)+3.8*_hill(x,z,23.0,-14.0,5.5,4.5)
 			var channel:=1.0-smoothstep(3.0,7.2,absf(z-FORD_Z))
-			var bank:=2.6*smoothstep(4.0,12.0,absf(z-FORD_Z))*smoothstep(20.0,9.0,absf(z-FORD_Z))
+			var bank:=3.2*smoothstep(3.5,11.0,absf(z-FORD_Z))*smoothstep(18.0,8.0,absf(z-FORD_Z))
 			h=lerpf(h+bank,-1.36*smoothstep(3.0,5.0,_bridge_distance(x)),channel)
 	return h*edge
 func _bridge_distance(x:float)->float:
@@ -221,10 +222,11 @@ func _defenses()->void:
 		_crosswall(-19,-30,8)
 		_crosswall(19,-46,8)
 	if stage==3:
-		_crosswall(-16,-24,9)
-		_crosswall(15,-36,9)
-		_crosswall(-15,-48,8)
-		_crosswall(14,-58,8)
+		_crosswall(-17,-22,10)
+		_crosswall(16,-32,10)
+		_crosswall(-16,-44,9)
+		_crosswall(15,-54,9)
+		_crosswall(-14,-62,8)
 func _crosswall(x:float,z:float,w:float)->void:
 	var wall:=_add(x,z,w,0.9,3.2)
 	walls.append(wall)
