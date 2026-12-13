@@ -12,18 +12,17 @@ var _cells:Dictionary[Vector2i,Array]={}
 var _elevations:=PackedFloat32Array()
 var _surface:=PackedVector3Array()
 var _roads:=PackedFloat32Array()
+var _widths:=PackedFloat32Array()
 func _init(mission:int)->void:
 	stage=mission
 	_roads.resize(WIDTH)
+	_widths.resize(WIDTH)
 	_elevations.resize(WIDTH*WIDTH)
 	_surface.resize(WIDTH*WIDTH)
 	for row in WIDTH:
 		var z:=row-96
-		match stage:
-			0:_roads[row]=0
-			1:_roads[row]=6.0*sin((z-6)*0.14)
-			2:_roads[row]=-7.0*cos((z+6)*PI/16.0)
-			3:_roads[row]=5.0*sin((z-FORD_Z)*0.17)*smoothstep(5,16,absf(z-FORD_Z))
+		_roads[row]=_axis(z)
+		_widths[row]=_lane(z)
 		for col in WIDTH:
 			var x:=col-64
 			_elevations[row*WIDTH+col]=_relief(x,z,_roads[row])
@@ -31,51 +30,116 @@ func _init(mission:int)->void:
 		for col in range(1,WIDTH-1):
 			var i:=row*WIDTH+col
 			var slope:=Vector3((_elevations[i+1]-_elevations[i-1])*0.5,0,(_elevations[i+WIDTH]-_elevations[i-WIDTH])*0.5)
-			slope.y=_speed(col-64,row-96,_roads[row])
+			slope.y=_speed(col-64,row-96,_roads[row],_widths[row])
 			_surface[i]=slope
 	_defenses()
-func _hill(x:float,z:float,cx:float,cz:float,w:float,d:float)->float:
-	var delta:=Vector2((x-cx)/w,(z-cz)/d)
-	return 1.0-smoothstep(0,1,delta.length())
-func _relief(x:float,z:float,road:float)->float:
-	var edge:=(1.0-smoothstep(27,36,absf(x)))*(1.0-smoothstep(9,18,z))
-	edge*=smoothstep(-59,-51,z) if stage<2 else smoothstep(-85,-73,z)
-	if edge<=0:
-		return 0
-	var h:=0.0
+func _axis(z:float)->float:
 	match stage:
 		0:
-			h=7.6*_hill(x,z,-19,-18,20,22)+5.6*_hill(x,z,21,-40,17,21)
-			h+=1.75*_hill(x,z,0,-32,27,23)-1.2*_hill(x,z,13,-8,15,13)
+			return 4.8*sin((z+10.0)*0.13)+2.6*sin((z-8.0)*0.29)
 		1:
-			h=8.2*_hill(x,z,19,-19,19,21)+6.8*_hill(x,z,-21,-34,18,23)
-			h-=2.4*_hill(x,z,0,-40,16,15)
-			h+=1.4*sin(x*0.18)*cos(z*0.16)*smoothstep(-32,-14,z)
+			return 1.8*sin(z*0.055)
 		2:
-			var foothills:=(1.0+sin(z*0.21+x*0.05))*2.6*smoothstep(5,20,absf(x-road))
-			h=foothills+3.4*(1.0+cos((z+38)*PI/32))*0.5
+			return -7.0*cos((z+6.0)*PI/16.0)
 		3:
-			h=8.8*_hill(x,z,-22,-42,21,25)+6.7*_hill(x,z,20,-57,23,27)
-			h+=4.6*_hill(x,z,18,-21,16,13)-1.6*_hill(x,z,0,-35,12,25)
-			var channel:=1.0-smoothstep(3.0,6.5,absf(z-FORD_Z))
-			h=lerpf(h,-1.36*smoothstep(3.0,5.0,_bridge_distance(x)),channel)
+			return 5.2*sin((z-FORD_Z)*0.16)*smoothstep(4.0,18.0,absf(z-FORD_Z))
+	return 0.0
+func _lane(z:float)->float:
+	match stage:
+		0:
+			var throat:=1.0-0.55*smoothstep(8.0,0.0,absf(z+30.0))
+			throat*=1.0-0.35*smoothstep(10.0,0.0,absf(z+52.0))
+			return clampf(3.1+2.4*throat+1.1*smoothstep(-4.0,10.0,z),2.4,6.2)
+		1:
+			return 7.4+1.6*cos(z*0.08)-1.2*smoothstep(-8.0,-28.0,z)
+		2:
+			var pinch:=0.0
+			for gate in PASSES:
+				pinch=maxf(pinch,1.0-smoothstep(0.0,7.5,absf(z-gate.y)))
+			return lerpf(6.2,2.6,pinch)
+		3:
+			var bank:=smoothstep(8.0,2.0,absf(z-FORD_Z))
+			var ridge:=smoothstep(14.0,4.0,minf(absf(z+33.0),absf(z+52.0)))
+			return lerpf(8.2,3.4,ridge)*(1.0-0.28*bank)+4.6*bank
+	return 5.0
+func _hill(x:float,z:float,cx:float,cz:float,w:float,d:float)->float:
+	var delta:=Vector2((x-cx)/w,(z-cz)/d)
+	return 1.0-smoothstep(0.0,1.0,delta.length())
+func _relief(x:float,z:float,road:float)->float:
+	var south:=smoothstep(-59.0,-51.0,z) if stage<2 else smoothstep(-85.0,-73.0,z)
+	var edge:=(1.0-smoothstep(27.0,36.0,absf(x)))*(1.0-smoothstep(9.0,18.0,z))*south
+	if edge<=0.0:
+		return 0.0
+	var h:=0.0
+	var d:=absf(x-road)
+	match stage:
+		0:
+			var floor:=1.0-smoothstep(2.8,8.5,d)
+			var rim:=10.4*smoothstep(5.5,13.5,d)
+			var spur:=7.8*_hill(x,z,-19.0,-18.0,11.0,10.0)+4.2*_hill(x,z,-24.0,-8.0,8.0,9.0)
+			var east:=6.4*_hill(x,z,21.0,-34.0,10.0,14.0)+5.1*_hill(x,z,18.0,-48.0,9.0,11.0)
+			var throat:=3.6*_hill(x,z,0.0,-30.0,18.0,8.0)*(1.0-floor)
+			h=rim*(1.0-0.55*floor)+spur+east+throat-1.4*_hill(x,z,0.0,-8.0,10.0,12.0)
+			h=lerpf(h,0.35+0.55*sin(z*0.4),floor*0.82)
+		1:
+			h=6.8*_hill(x,z,19.0,-19.0,14.0,12.0)+5.9*_hill(x,z,-23.0,-27.0,13.0,14.0)
+			h+=3.4*_hill(x,z,22.0,-48.0,12.0,10.0)+3.1*_hill(x,z,-20.0,-50.0,11.0,11.0)
+			h+=1.1*sin(x*0.12)*cos(z*0.09)*smoothstep(-55.0,-12.0,z)
+			h-=2.8*_hill(x,z,0.0,-42.0,20.0,16.0)
+			h-=1.6*_hill(x,z,0.0,-18.0,16.0,12.0)
+			h+=0.55*smoothstep(10.0,22.0,d)
+		2:
+			var shelf:=(1.0+sin(z*0.23+x*0.07))*2.9*smoothstep(4.0,13.0,d)
+			var terrace:=2.6*(1.0+cos((z+38.0)*PI/32.0))*0.5
+			var yard:=0.0
+			for gate in PASSES:
+				var along:=absf(z-gate.y)
+				var portal:=1.0-smoothstep(0.0,5.5,along)
+				var court:=smoothstep(5.5,11.0,along)*smoothstep(18.0,11.0,along)
+				shelf+=7.2*portal*smoothstep(3.2,7.5,d)
+				yard+=1.8*court*(1.0-smoothstep(6.0,14.0,d))
+			h=shelf+terrace-yard
+			h+=4.5*_hill(x,z,-21.0,-15.0,7.0,6.0)+4.2*_hill(x,z,24.0,-46.0,7.0,6.0)
+		3:
+			h=7.6*_hill(x,z,-22.0,-42.0,13.0,12.0)+6.2*_hill(x,z,20.0,-57.0,14.0,13.0)
+			h+=5.4*_hill(x,z,18.0,-21.0,11.0,9.0)+4.8*_hill(x,z,-18.0,-28.0,10.0,9.0)
+			h+=3.6*_hill(x,z,0.0,-47.0,9.0,8.0)-1.8*_hill(x,z,0.0,-35.0,14.0,18.0)
+			h+=2.2*_hill(x,z,-23.0,-14.0,8.0,7.0)+2.0*_hill(x,z,23.0,-14.0,8.0,7.0)
+			var channel:=1.0-smoothstep(3.0,7.2,absf(z-FORD_Z))
+			var bank:=1.4*smoothstep(4.0,11.0,absf(z-FORD_Z))*smoothstep(18.0,9.0,absf(z-FORD_Z))
+			h=lerpf(h+bank,-1.36*smoothstep(3.0,5.0,_bridge_distance(x)),channel)
 	return h*edge
 func _bridge_distance(x:float)->float:
 	return minf(absf(x),absf(absf(x)-23.0))
 func road_x(z:float)->float:
-	var row:=clampf(z+96,0,127)
+	var row:=clampf(z+96.0,0.0,127.0)
 	return lerpf(_roads[int(row)],_roads[int(row)+1],row-int(row))
+func lane_half(z:float)->float:
+	var row:=clampf(z+96.0,0.0,127.0)
+	return lerpf(_widths[int(row)],_widths[int(row)+1],row-int(row))
 func flank_x(z:float)->float:
-	if stage==3:
-		return 23.0*smoothstep(0,11,10-z)
-	return 21.0*smoothstep(0,20,10-z)*smoothstep(-57,-35,z)
-func _speed(x:float,z:float,road:float)->float:
+	match stage:
+		0:
+			return 18.5*smoothstep(0.0,14.0,10.0-z)*smoothstep(-48.0,-18.0,z)+4.0*smoothstep(-20.0,-6.0,z)
+		1:
+			return 22.0*smoothstep(0.0,16.0,10.0-z)*smoothstep(-58.0,-20.0,z)
+		3:
+			return 23.0*smoothstep(0.0,11.0,10.0-z)
+	return 21.0*smoothstep(0.0,20.0,10.0-z)*smoothstep(-57.0,-35.0,z)
+func _speed(x:float,z:float,road:float,half:float)->float:
 	if stage==3 and absf(z-FORD_Z)<=4.0:
-		return 1.35 if _bridge_distance(x)<=3 else 0.43
-	if absf(x-road)<=4.75:
+		return 1.35 if _bridge_distance(x)<=3.0 else 0.43
+	var on_road:=absf(x-road)
+	if on_road<=half:
 		return 1.27
-	if stage!=2 and absf(absf(x)-flank_x(z))<2.6:
+	if stage!=2 and absf(absf(x)-flank_x(z))<2.4:
 		return 1.14
+	if stage==0 and on_road<half+3.2:
+		return 0.72
+	if stage==1:
+		return 0.92 if on_road<half+8.0 else 0.78
+	if stage==2 and on_road<half+2.5:
+		return 0.68
 	return 0.87 if stage!=1 else 0.78
 func height(p:Vector3)->float:
 	var x:=clampf(p.x+64.0,0.0,127.999)
@@ -135,11 +199,15 @@ func _defenses()->void:
 				_add(sign_x*15,-70.5-i*8.4,11,6.4,7)
 	if stage==0:
 		_add(0,-62,10,1.2,8,true)
-		for side in [-1,1]:
-			_crosswall(side*11.5,-28,10)
+		_crosswall(15.5,-22,13)
+		_crosswall(-16.0,-34,12)
+		_crosswall(14.0,-46,11)
+		_crosswall(-12.5,-54,9)
 	if stage==1:
-		_crosswall(-10,-12,16)
-		_crosswall(11,-30,14)
+		_crosswall(-18,-14,10)
+		_crosswall(17,-26,11)
+		_crosswall(-16,-38,9)
+		_crosswall(15,-50,10)
 	if stage==2:
 		for gate in PASSES:
 			var left:float=gate.x-HALF_PORT
@@ -147,10 +215,14 @@ func _defenses()->void:
 			_crosswall((left-39)*0.5,gate.y,left+39)
 			_crosswall((right+39)*0.5,gate.y,39-right)
 			_add(gate.x,gate.y,HALF_PORT*2,1,4,true)
+		_crosswall(18,-12,8)
+		_crosswall(-19,-30,8)
+		_crosswall(19,-46,8)
 	if stage==3:
-		_crosswall(-13,-26,11)
-		_crosswall(12,-42,10)
-		_crosswall(-14,-53,10)
+		_crosswall(-16,-24,9)
+		_crosswall(15,-36,9)
+		_crosswall(-15,-48,8)
+		_crosswall(14,-58,8)
 func _crosswall(x:float,z:float,w:float)->void:
 	var wall:=_add(x,z,w,0.9,3.2)
 	walls.append(wall)
