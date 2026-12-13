@@ -238,19 +238,25 @@ func _paint_field() -> void:
 	for i in range(-180, 54):
 		var z := i * 0.5
 		var center:float=_terrain.road_x(z)
+		var half:float=_terrain.lane_half(z)
 		if _stage!=2:
-			for side in [-1,1]:
-				var flank:float=side*_terrain.flank_x(z)
-				_paint(flank,z,5.2,0.5,_tint(_soil.lerp(_road,0.78),0.05))
-				_paint(flank+1.3,z,0.5,0.5,_road.darkened(0.1))
-		var width := 11.0 + 2.0 * cos(z * 0.23) + _rand(0, 3)
-		_paint(center, z, width + 3, 0.5, _soil.lerp(_road, 0.55))
+			var flank:float=_terrain.flank_x(z)
+			if absf(flank-center)>half+1.5:
+				_paint(flank,z,mini(5.0,half+0.6),0.5,_tint(_soil.lerp(_road,0.78),0.05))
+				_paint(flank+1.1,z,0.45,0.5,_road.darkened(0.1))
+			if _stage in [1,3]:
+				var west:float=_terrain.west_x(z)
+				if absf(west-center)>half+1.5 and absf(west-flank)>3.0:
+					_paint(west,z,mini(5.0,half+0.6),0.5,_tint(_soil.lerp(_road,0.74),0.05))
+					_paint(west-1.1,z,0.45,0.5,_road.darkened(0.1))
+		var width := half*2.0 + 1.4 + _rand(0, 1.2)
+		_paint(center, z, width + 2.4, 0.5, _soil.lerp(_road, 0.55))
 		_paint(center, z, width, 0.5, _tint(_road, 0.024))
 		for side in [-1, 1]:
-			_paint(center + side * 3.8, z, 2.4, 0.5, _road.lightened(0.055))
+			_paint(center + side * maxf(1.6,half*0.62), z, maxf(1.1,half*0.38), 0.5, _road.lightened(0.055))
 			for rut in [-1, 1]:
 				if _rng.randf() < 0.85:
-					_paint(center + side * 3.8 + rut * 0.91, z, 0.25, 0.5, _road.darkened(_rand(0.06, 0.15)))
+					_paint(center + side * maxf(1.6,half*0.62) + rut * 0.91, z, 0.25, 0.5, _road.darkened(_rand(0.06, 0.15)))
 	for i in 9500:
 		var x := _rand(-40, 40)
 		var z := _rand(-78, 18)
@@ -631,7 +637,7 @@ func _cover() -> void:
 		var z := _rand(-56, 18)
 		var batch := Batch.SOLID if i < 150 else Batch.DETAIL
 		var y:float=_terrain.height(Vector3(x,0,z))
-		if absf(x-_terrain.road_x(z))>_rand(5,12):
+		if absf(x-_terrain.road_x(z))>_terrain.lane_half(z)+_rand(1.5,6.0):
 			var h := _rand(0.14, 0.41)
 			var c := _tint(_grass, 0.24)
 			_paint(x, z, 0.95, 0.48, _soil.darkened(0.2))
