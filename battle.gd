@@ -27,12 +27,22 @@ const DODGE_WINDOW = 0.20
 
 const UNIT_CAP:=ENEMIES+ALLIES+1+24*SQUAD_SIZE
 const FANFARE:=2.8
+const FORM_TIME:=1.45
+const IMPACT_TIME:=0.74
+const RIDE_SPEED:=19.0
+const HEAVY_TARGETS:=8
+const LIGHT_TARGETS:=4
 const VOLLEY_TIME:=1.75
 const VOLLEY_RADIUS:=5.8
 const ORDER_INTERVAL:=0.32
 const REMOTE_DISTANCE:=48.0
 class Squad:
 	var size:=SQUAD_SIZE
+	var riders:=false
+	var charge:=-1.0
+	var length:=0.0
+	var origin:=Vector3.ZERO
+	var collided:=false
 	var archers:=false
 	var reload:=0.0
 	var base:=-1
@@ -61,12 +71,17 @@ class Squad:
 		if total<0:
 			total=size
 		var side:=Vector3(-direction.z,0,direction.x)
-		var columns:=5 if narrow else (6 if size==ESCORT_SIZE else 10)
+		var columns:=4 if narrow else (6 if size==ESCORT_SIZE else 10)
 		var row:=floori(float(offset)/columns)
 		var rows:=ceili(float(total)/columns)
 		var width:=mini(columns,total-row*columns)
-		return side*(offset%columns-(width-1)*0.5)*1.02+direction*((rows-1)*0.5-row)*1.08
+		return side*(offset%columns-(width-1)*0.5)*1.36+direction*((rows-1)*0.5-row)*1.4
 class Unit:
+	var elite:=false
+	var radius:float:
+		get:return (0.85 if kind==3 else 0.59)+(0.09 if elite else 0.0)
+	var force:float:
+		get:return FORCE[kind]*(1.55 if elite else 1.0)
 	var kind: int
 	var pos: Vector3
 	var face: Vector3
@@ -88,8 +103,12 @@ class Unit:
 	var aim := Vector3.ZERO
 	var followup := false
 
-	func title() -> String:
-		return TECHNIQUES[kind][style]
+	func promote()->void:
+		if not elite:
+			elite=true
+			hp*=3.4
+	func title()->String:
+		return ("伍长 · " if elite else "")+TECHNIQUES[kind][style]
 
 	func range_of_attack() -> float:
 		if kind == 5:
@@ -105,7 +124,7 @@ class Unit:
 
 	func snapshot() -> Array:
 		return [pos, face, hp, wait, wind, dash, stun, recoil, moving, target, fall,
-			style,telegraph,recovery,flash,sequence,launch,aim,followup,kind]
+			style,telegraph,recovery,flash,sequence,launch,aim,followup,kind,elite]
 
 	func restore(row: Array):
 		pos = row[0]
@@ -128,6 +147,7 @@ class Unit:
 		aim = row[17]
 		followup = row[18]
 		kind = row[19]
+		elite=row.size()>20 and row[20]
 
 var units:Array[Unit]=[]
 var squads:Array[Squad]=[]
@@ -136,6 +156,40 @@ var claimed:=-1
 var celebration:=0.0
 var volleys:Array=[]
 var _rally_in:=0.0
+var airborne:=0.0
+var flight:=Vector3.ZERO
+var air_height:float:
+	get:return 2.45*sin(PI*clampf(airborne/IMPACT_TIME,0,1))
+var incoming_riders:Squad:
+	get:
+		if campaign.duel:
+			return null
+		var closest:Squad
+		var distance:=INF
+		for group in squads:
+			if not group.riders or group.charge<0 or group.collided or group.alive==0:
+				continue
+			var d:=group.center.distance_squared_to(player)
+			if d<distance:
+				distance=d
+				closest=group
+		return closest
+var danger:Vector3:
+	get:
+		var riders:=incoming_riders
+		if riders:
+			return riders.center-player
+		for wave in volleys:
+			if player.distance_squared_to(wave[1])<14*14:
+				return wave[3]-player
+		if campaign.volley>0 and player.distance_squared_to(campaign.impact_at)<14*14:
+			if not campaign.salvo_from.is_empty():
+				return campaign.salvo_from[0]-player
+			if stage==1:
+				return campaign.wing(false)-player
+			if stage==2:
+				return campaign.fire_post(4 if point==4 else 2)-player
+		return Vector3.ZERO
 var view_planes:Array[Plane]=[]
 var _orders_in:=0.0
 var _order_dt:=0.0
@@ -211,7 +265,8 @@ var _camp_clock := 0.0
 var _slow := 0.0
 var _stop := 0.0
 var _rng := RandomNumberGenerator.new()
-var _crowd := {}
+var _crowd:Dictionary[Vector2i,Array]={}
+var _cut:=PackedInt32Array()
 
 func _init(mission: int, general: int, rank: int, temper := 0):
 	stage = mission
@@ -292,14 +347,14 @@ func _damage(u: Unit, amount: float, impulse: Vector3, by_player: bool):
 		u.fall = 0.55
 	elif u.kind == 5 and (amount < 140 or u.wind > 0 or u.dash > 0):
 		return
-	u.stun = maxf(u.stun,0.18 if u.kind == 5 else 0.35)
+	u.stun = maxf(u.stun,0.18 if u.kind==5 or u.elite else 0.35)
 	if by_player and u != boss and action == "heavy" and combo in [1,4]:
 		u.launch = 0.55
 		u.stun = 0.55
 	u.wind = 0
 	u.dash = 0
 	u.followup = false
-	u.recoil = impulse * (0.22 if u.kind == 5 else 1.0)
+	u.recoil = impulse * (0.22 if u.kind==5 else (0.58 if u.elite else 1.0))
 
 func _cinematic(event: String, subject: Vector3, seconds: float, rate: float):
 	precision = event
@@ -381,18 +436,36 @@ func _attack():
 		radius += 2.0
 	if special or action == "counter" or (heavy and last and hero == 2):
 		effect.emit(action, player, face, radius)
-	var old := hits
-	for u in units:
+	var old:=hits
+	var ordered:Array[Vector2]=[]
+	var limit:=HEAVY_TARGETS if heavy else LIGHT_TARGETS+int(combo==4)
+	if not special:
+		radius=minf(radius,5.2 if heavy else 3.85)+build.radius(action)*0.5
+	for index in units.size():
+		var u:=units[index]
 		if u.hp <= 0 or u.kind == 4 or (campaign.duel and u != boss):
 			continue
 		var to := u.pos - player
-		if to.length_squared() > radius * radius or absf(to.y) > 3.2:
+		if to.length_squared()>radius*radius or absf(to.y)>3.2:
 			continue
 		var d := to.slide(Vector3.UP).normalized()
 		if face.dot(d) < move_set.spread and to.length_squared() > 2.6:
 			continue
-		if to.length_squared() > 8.0 and campaign.terrain.blocked(player + to*0.5 + Vector3.UP):
+		if not campaign.terrain.clear_line(player,u.pos):
 			continue
+		var distance:=to.length_squared()
+		if u==boss or index==lock:
+			distance-=radius*radius
+		ordered.append(Vector2(distance,index))
+	ordered.sort()
+	for entry in ordered:
+		var index:=int(entry.y)
+		var u:=units[index]
+		if not special and index not in _cut:
+			if _cut.size()>=limit:
+				continue
+			_cut.append(index)
+		var d:=(u.pos-player).slide(Vector3.UP).normalized()
 		if u.kind == 1 and not heavy and not special and u.face.dot(d) < -0.2:
 			_damage(u, power * 0.24, d * 3, true)
 		else:
@@ -413,6 +486,7 @@ func _start_move(mode: String, branch: int):
 	move_set = Move.new(hero,mode,branch)
 	_begin(mode,move_set.duration)
 	_next_beat = 0
+	_cut.clear()
 	_chain = duration + 0.37 if mode == "light" else 0.0
 	_rage_budget = (18 if mode == "light" else 25)*build.rage_gain
 	last_move = move_set.title
@@ -447,6 +521,17 @@ func _control(dt: float, move: Vector3, held: Dictionary, tapped: Dictionary):
 		lock = _nearest() if lock < 0 else -1
 	if tapped.has("clear"):
 		lock = -1
+	if airborne>0:
+		airborne=maxf(0,airborne-dt)
+		progress=1-airborne/IMPACT_TIME
+		speed=flight*(15-10*progress)
+		player=constrain(player+speed*dt,0.62)
+		if airborne<=0:
+			speed=Vector3.ZERO
+			action="idle"
+			shake=0.8
+			effect.emit("slam",player,Vector3.UP,2.3)
+		return
 	for cmd in ["light","heavy","dodge","musou"]:
 		if tapped.has(cmd):
 			_buffer = cmd
@@ -585,9 +670,9 @@ func _release(u: Unit, i: int, target: Unit):
 		u.pos = constrain(u.pos + u.face*0.77,0.45)
 	if target:
 		if _connects(u,target.pos,reach):
-			_damage(target,FORCE[u.kind],u.face*4,false)
+			_damage(target,u.force,u.face*4,false)
 	elif u.kind != 4 and (_connects(u,player,reach) or (_dodge_time>0 and _connects(u,_dodge_origin,reach))):
-		_incoming(u, FORCE[u.kind] + (phase*4 if u==boss else 0))
+		_incoming(u, u.force + (phase*4 if u==boss else 0))
 	if u == boss and u.stun <= 0:
 		effect.emit("slam",u.pos,u.face,reach)
 		if u.style == 3 and not u.followup:
@@ -637,9 +722,9 @@ func _advance_unit(i:int,u:Unit,dt:float,contact:Squad=null):
 		u.moving = true
 		if dist < 1.95 or (not target and _dodge_time > 0 and _dodge_origin.distance_squared_to(u.pos)<3.8):
 			if target:
-				_damage(target, 38, u.face * 8, false)
+				_damage(target,38*(1.4 if u.elite else 1.0), u.face * 8, false)
 			else:
-				_incoming(u, FORCE[u.kind])
+				_incoming(u, u.force)
 			u.dash = 0
 	elif u.wind > 0:
 		u.wind -= dt
@@ -670,20 +755,37 @@ func _advance_unit(i:int,u:Unit,dt:float,contact:Squad=null):
 				u.moving = true
 	if (u.wind>0 or u.dash>0) and u.target < 0 and not ally:
 		threats.append(u)
-	# 近景按格分散，避免聚成同一个点。远景保留阵列。
-	if not far:
-		var cell := Vector2i(floori(u.pos.x), floori(u.pos.z))
-		var other: Unit = _crowd.get(cell)
-		if other:
-			var sep := (u.pos - other.pos).normalized() * dt * 3.8
-			u.pos += sep
-			other.pos = constrain(other.pos-sep,0.44)
-		_crowd[cell] = u
-	u.pos = constrain(u.pos,0.45)
-
+	u.pos=constrain(u.pos,minf(u.radius,0.72))
+func _separate(u:Unit,index:int,dt:float)->void:
+	var p:=u.pos
+	var offset:=(p-player).slide(Vector3.UP)
+	var gap:=u.radius+0.63
+	if offset.length_squared()<gap*gap and action!="dodge":
+		p=player+(offset.normalized() if offset.length_squared()>0.0001 else -face)*gap
+	var cell:=Vector2i(floori(p.x*0.5),floori(p.z*0.5))
+	var correction:=Vector3.ZERO
+	for z in range(cell.y-1,cell.y+2):
+		for x in range(cell.x-1,cell.x+2):
+			var key:=Vector2i(x,z)
+			if not _crowd.has(key):
+				continue
+			for other:Unit in _crowd[key]:
+				var d:=(p-other.pos).slide(Vector3.UP)
+				var spacing:=u.radius+other.radius
+				if d.length_squared()>=spacing*spacing:
+					continue
+				var axis:=d.normalized() if d.length_squared()>0.00001 else Vector3.RIGHT.rotated(Vector3.UP,index*2.4)
+				var push:=axis*minf((spacing-d.length())*0.49,dt*4.8)
+				correction+=push
+				other.pos=constrain(other.pos-push,other.radius)
+	u.pos=constrain(p+correction.limit_length(dt*6.0),u.radius)
+	if not _crowd.has(cell):
+		_crowd[cell]=[]
+	_crowd[cell].append(u)
 func form_squad(first:int,origin:Vector3,direction:Vector3,station:int,size:=SQUAD_SIZE)->Squad:
 	var group:=Squad.new(first,station,units[first].kind==4)
 	group.size=size
+	units[first].promote()
 	squads.append(group)
 	_place(group,origin,direction)
 	return group
@@ -783,7 +885,7 @@ func _muster(index:int,kind:int)->bool:
 			continue
 		if group.base==index and group.alive>0:
 			active+=1
-		if reuse or group.archers or group.first==campaign.LOOKOUT[0] or group.departing:
+		if reuse or group.riders or group.archers or group.first==campaign.LOOKOUT[0] or group.departing:
 			continue
 		var free:=true
 		for k in range(group.first,group.first+group.size):
@@ -809,13 +911,14 @@ func _muster(index:int,kind:int)->bool:
 	wave.alive=SQUAD_SIZE
 	for n in SQUAD_SIZE:
 		var k:=4 if friendly else (kind if n%3==0 else 0)
-		var p:Vector3=fort.flag+Vector3((n%6-2.5)*1.04,0,4.5-floorf(n/6.0))
+		var p:Vector3=fort.flag+Vector3((n%6-2.5)*1.27,0,5.4-floorf(n/6.0)*1.2)
 		var member:=Unit.new(k,p,_rng.randf_range(0.5,2.1))
 		member.face=Vector3.BACK
 		if first+n==units.size():
 			units.append(member)
 		else:
 			units[first+n]=member
+	units[first].promote()
 	fort.timer=fort.INTERVAL
 	fort.sortie=5.0
 	if friendly:
@@ -861,7 +964,7 @@ func _rally()->void:
 			var nearest:=INF
 			for i in range(group.first,group.first+group.size):
 				var u:=units[i]
-				if u.hp<=0 or u.stun>0 or u.wind>0:
+				if u.hp<=0 or u.stun>0 or u.wind>0 or u.elite:
 					continue
 				var d:=player.distance_squared_to(u.pos)
 				if d<nearest:
@@ -874,6 +977,8 @@ func _rally()->void:
 		var member:=units[recruit]
 		units[recruit]=units[vacancy]
 		units[vacancy]=member
+		if vacancy==escort.first:
+			member.promote()
 		member.target=-1
 		for unit in units:
 			if unit.target==recruit:
@@ -955,7 +1060,7 @@ func _orders()->void:
 	var destination:Vector3=campaign.destination(self)
 	for n in squads.size():
 		var group:=squads[n]
-		if group.alive==0 or group.ally or group.departing or group.station>campaign.terrain.opened:
+		if group.alive==0 or group.ally or group.riders or group.departing or group.station>campaign.terrain.opened:
 			continue
 		if stage==0 and point==0 and group.first==campaign.LOOKOUT[0]:
 			continue
@@ -974,7 +1079,7 @@ func _orders()->void:
 			if ally.opponent<0 or best<ally.center.distance_squared_to(squads[ally.opponent].center):
 				ally.opponent=n
 	for group in squads:
-		if group.alive==0 or group==escort or group.departing or group.archers or group.station>campaign.terrain.opened:
+		if group.alive==0 or group==escort or group.departing or group.riders or group.archers or group.station>campaign.terrain.opened:
 			continue
 		if stage==0 and point==0 and group.first==campaign.LOOKOUT[0]:
 			continue
@@ -1049,7 +1154,7 @@ func _archery(group:Squad,dt:float)->void:
 	if origins.is_empty():
 		return
 	group.reload=6.8
-	volleys.append([origins,aim,VOLLEY_TIME])
+	volleys.append([origins,aim,VOLLEY_TIME,group.center])
 	if player.distance_squared_to(aim)<40*40:
 		sound.emit("volley")
 func _rain(dt:float)->void:
@@ -1067,7 +1172,95 @@ func _rain(dt:float)->void:
 				_damage(u,power,Vector3.ZERO,false)
 		effect.emit("slam",aim,Vector3.DOWN,VOLLEY_RADIUS)
 		volleys.remove_at(i)
+func _wedge(n:int,heading:Vector3)->Vector3:
+	var rank:=0
+	var width:=1
+	while n>=width:
+		n-=width
+		rank+=1
+		width=mini(9,rank*2+1)
+	var side:=Vector3(-heading.z,0,heading.x)
+	return heading*(4.8-rank)*2.15+side*(n-(width-1)*0.5)*1.78
+func form_wedge(group:Squad)->void:
+	group.riders=true
+	group.origin=group.center
+	group.facing=Vector3.BACK
+	group.charge=-1
+	group.collided=false
+	for n in group.size:
+		var u:=units[group.first+n]
+		u.pos=constrain(group.origin+_wedge(n,group.facing),u.radius)
+		u.face=group.facing
+	_measure(group)
+func _ram_hit(u:Unit,heading:Vector3)->void:
+	var before:=hp
+	_incoming(u,32 if u.elite else 22)
+	if before<=hp or hp<=0 or action=="guard":
+		return
+	airborne=IMPACT_TIME
+	flight=heading
+	invincible=maxf(invincible,IMPACT_TIME+0.48)
+	_buffer_time=0
+	_chain=0
+	_begin("hit",IMPACT_TIME)
+	shake=1.0
+	effect.emit("slam",player,heading,3.2)
+	sound.emit("breach")
+func _charge(group:Squad,dt:float)->void:
+	if group.station>campaign.terrain.opened:
+		return
+	if group.charge<0:
+		var toward:=(player-group.origin).slide(Vector3.UP)
+		var distance:=toward.length()
+		if distance>43 or (stage==0 and player.z>2):
+			return
+		if distance<12 or group.alive<6 or (stage==1 and campaign.drum>=campaign.WING_POWER):
+			group.riders=false
+			_orders_in=0
+			return
+		if not campaign.terrain.clear_line(group.origin,player):
+			return
+		group.charge=0
+		group.length=distance+19
+		group.facing=toward.normalized()
+		sound.emit("charge")
+	var heading:=group.facing
+	group.charge+=dt
+	var bracing:=group.charge<FORM_TIME
+	var advance:=clampf((group.charge-FORM_TIME)*RIDE_SPEED,0,group.length)
+	if not bracing and group.charge-dt<FORM_TIME:
+		sound.emit("gallop")
+	for n in group.size:
+		var i:=group.first+n
+		var u:=units[i]
+		if u.stun>0 or u.fall>0:
+			_advance_unit(i,u,dt)
+			continue
+		if u.hp<=0:
+			continue
+		var previous:=u.pos
+		var target:=group.origin+_wedge(n,heading)+heading*advance
+		var step:=(target-u.pos).slide(Vector3.UP).limit_length((13.5 if bracing else RIDE_SPEED)*dt)
+		u.pos=constrain(u.pos+step,u.radius)
+		u.face=heading
+		u.moving=step.length_squared()>0.0001
+		u.flash=maxf(0,u.flash-dt)
+		if bracing or group.collided or previous.is_equal_approx(u.pos):
+			continue
+		if invincible>0 and action not in ["dodge","guard","musou"]:
+			continue
+		var hit:=Geometry3D.get_closest_point_to_segment(player,previous,u.pos)
+		if hit.distance_squared_to(player)<1.52*1.52:
+			group.collided=true
+			_ram_hit(u,heading)
+	if advance>=group.length:
+		group.riders=false
+		group.charge=-1
+		_orders_in=0
 func _advance_squad(group:Squad,dt:float,orders:bool)->void:
+	if group.riders:
+		_charge(group,dt)
+		return
 	if group.departing:
 		_sortie(group,dt)
 		return
@@ -1139,6 +1332,12 @@ func _army(dt: float):
 		_orders_in=ORDER_INTERVAL
 	for group in squads:
 		_advance_squad(group,dt,orders)
+		if group.departing or group.riders or group.center.distance_squared_to(player)>pow(18+group.radius,2):
+			continue
+		for index in range(group.first,group.first+group.size):
+			var u:=units[index]
+			if u.hp>0 and u.launch<=0 and u.dash<=0 and player.distance_squared_to(u.pos)<18*18:
+				_separate(u,index,dt)
 	if orders:
 		_order_dt=0
 	if boss.hp>0 or boss.fall>0:
@@ -1156,7 +1355,7 @@ func _army(dt: float):
 				_damage(target, 8, a[1] * 0.15, false)
 				a[2] = 0
 		elif at.distance_squared_to(player) < 1.3 or (_dodge_time > 0 and at.distance_squared_to(_dodge_origin)<1.3):
-			_incoming(units[a[3]], FORCE[2])
+			_incoming(units[a[3]],units[a[3]].force)
 			a[2] = 0
 		if a[2] <= 0:
 			arrows.remove_at(i)
@@ -1234,6 +1433,9 @@ const FIELDS = ["player", "face", "hp", "rage", "kills", "record", "friends", "r
 
 func snapshot() -> Dictionary:
 	var data := {"units": [], "rng": _rng.state,"campaign":campaign.snapshot(),"build":build.loadout}
+	data.airborne=airborne
+	data.flight=flight
+	data.cut=_cut.duplicate()
 	data.forts=[]
 	for fort in campaign.terrain.forts:
 		data.forts.append(fort.snapshot())
@@ -1243,7 +1445,7 @@ func snapshot() -> Dictionary:
 	data.rally_in=_rally_in
 	data.squads=[]
 	for group in squads:
-		data.squads.append([group.first,group.station,group.reserve,group.damage_credit,group.narrow,group.size,group.archers,group.reload,group.base,group.departing])
+		data.squads.append([group.first,group.station,group.reserve,group.damage_credit,group.narrow,group.size,group.archers,group.reload,group.base,group.departing,group.riders,group.charge,group.length,group.origin,group.collided,group.facing])
 	for field in FIELDS:
 		data[field] = get(field)
 	for u in units:
@@ -1259,16 +1461,25 @@ func restore(data: Dictionary):
 		move_set = Move.new(hero,action,combo)
 	Build.restore(self,data)
 	_rng.state = data.rng
-	if data.campaign.get("map_revision",1)<3:
+	if data.campaign.get("map_revision",1)<4:
 		for row in data.units:
 			if row[19]==5:
 				boss.restore(row)
 				break
+		for i in data.get("forts",[]).size():
+			var fort=campaign.terrain.forts[i]
+			fort.restore(data.forts[i])
+			fort.sortie=0
+			fort.full=false
+			campaign.terrain.refresh_fort(i)
 		lock=-1
 		friends=ALLIES
 		routed=false
 		campaign.restore(self,data.campaign)
 		return
+	airborne=data.airborne
+	flight=data.flight
+	_cut=data.cut.duplicate()
 	claimed=data.claimed
 	celebration=data.celebration
 	volleys=data.volleys.duplicate(true)
@@ -1297,6 +1508,12 @@ func restore(data: Dictionary):
 		group.reload=row[7]
 		group.base=row[8]
 		group.departing=row[9]
+		group.riders=row[10]
+		group.charge=row[11]
+		group.length=row[12]
+		group.origin=row[13]
+		group.collided=row[14]
+		group.facing=row[15]
 		if group.first==ENEMIES:
 			escort=group
 		_measure(group)

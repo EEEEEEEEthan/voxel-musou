@@ -30,8 +30,8 @@ class Bake:
 	var indices := PackedInt32Array()
 	static var paint: StandardMaterial3D
 
-	func b(rgb: int, x: float, y: float, z: float, w: float, h: float, d: float, roll := 0.0) -> void:
-		var rot := Basis(Vector3.BACK, roll)
+	func b(rgb:int,x:float,y:float,z:float,w:float,h:float,d:float,roll:=0.0,pitch:=0.0)->void:
+		var rot:=Basis(Vector3.RIGHT,pitch) if pitch else Basis(Vector3.BACK,roll)
 		var center := Vector3(x, y, z)
 		var half := Vector3(w, h, d) * 0.5
 		var color := Color.hex((rgb << 8) | 255)
@@ -413,8 +413,9 @@ func _blade(a: Bake, s: int) -> void:
 			a.b(GOLD,0,1.486,0,0.224,0.224,0.214,PI/4)
 
 # 每类每档只生成一次，包含坐骑在内均可直接作为 MultiMesh 的原型。
-static func troop(kind:int,far:bool,escort:=false)->Mesh:
-	var id:=kind+(5 if far else 0)+(10 if escort else 0)
+const STRIDE_FRAMES:=10
+static func troop(kind:int,far:bool,escort:=false,elite:=false,stride:=-1)->Mesh:
+	var id:=kind+(5 if far else 0)+(10 if escort else 0)+(20 if elite else 0)+40*(stride+1)
 	if _troops.has(id):
 		return _troops[id]
 	var a := Bake.new()
@@ -424,7 +425,7 @@ static func troop(kind:int,far:bool,escort:=false)->Mesh:
 	var iron := 0x183555 if ally else 0x2e2331
 	var skin := 0xe79657
 	var horse := kind == 3
-	var y := 0.545 if horse else 0.0
+	var y:=0.63 if horse else 0.11
 	if far:
 		if horse:
 			a.b(0x713835, 0, 0.8, 0, 0.731, 0.692, 1.685)
@@ -432,27 +433,28 @@ static func troop(kind:int,far:bool,escort:=false)->Mesh:
 			a.b(HAIR, 0, 0.28, 0.551, 0.597, 0.56, 0.308)
 			a.b(0x713835, 0, 1.295, -0.847, 0.438, 0.72, 0.631)
 		else:
-			a.b(iron, 0, 0.314, 0, 0.516, 0.628, 0.343)
-			a.b(skin, 0, 1.472, -0.04, 0.481, 0.291, 0.429)
+			for side:int in SIDES:
+				a.b(iron,side*0.167,0.37,0,0.198,0.74,0.272)
+			a.b(skin, 0, y+1.472, -0.04, 0.481, 0.291, 0.429)
 			if kind == 1:
-				a.b(iron, 0.21, 0.874, -0.391, 0.651, 1.092, 0.142)
+				a.b(iron, 0.21, y+0.874, -0.391, 0.651, 1.092, 0.142)
 			else:
-				a.b(HAIR if kind == 2 else STEEL, -0.459, 1.139, -0.301, 0.087, 1.592, 0.087, 0.147)
-			a.b(accent, 0, 1.832, 0.048, 0.145, 0.204, 0.198)
-		a.b(cloth, 0, y+0.972, 0, 0.826, 0.803, 0.433)
+				a.b(HAIR if kind == 2 else STEEL, -0.459, y+1.139, -0.301, 0.087, 1.592, 0.087, 0.147)
+			a.b(accent, 0, y+1.832, 0.048, 0.145, 0.204, 0.198)
+		a.b(cloth, 0, y+0.972, 0, 0.76, 0.803, 0.433)
 		a.b(iron, 0, y+1.668, 0, 0.567, 0.307 if not horse else 0.601, 0.539)
 	else:
 		if horse:
-			_mount(a)
+			_mount(a,stride)
 		for s: int in SIDES:
 			var x := s*(0.402 if horse else 0.17)
-			a.b(iron, x, y+0.392, s*0.089, 0.231, 0.562, 0.252)
-			a.b(HAIR, x, y+0.117, s*0.089-0.045, 0.253, 0.234, 0.343)
-			a.b(cloth, s*0.361, y+1.087, 0, 0.208, 0.398, 0.324)
+			a.b(iron, x, y+0.337,s*0.089,0.192,0.672,0.215)
+			a.b(HAIR, x, y+0.007,s*0.089-0.045,0.213,0.234,0.313)
+			a.b(cloth, s*0.361, y+1.035,0,0.17,0.49,0.267)
 			a.b(iron, s*0.368, y+1.239, 0, 0.258, 0.153, 0.387)
 			a.b(accent, s*0.373, y+1.178, 0, 0.267, 0.046, 0.398)
-			a.b(iron, s*0.381, y+0.895, -0.127, 0.202, 0.224, 0.332)
-			a.b(skin, s*0.391, y+0.91, -0.309, 0.171, 0.164, 0.162)
+			a.b(iron, s*0.381, y+0.822,-0.145,0.17,0.194,0.378)
+			a.b(skin, s*0.391, y+0.824,-0.343,0.145,0.15,0.152)
 			a.b(INK, s*0.236, y+1.515, 0.034, 0.058, 0.29, 0.372)
 			a.b(INK, s*0.118, y+1.524, -0.244, 0.099, 0.057, 0.034, s*0.178)
 		a.b(cloth, 0, y+0.886, 0, 0.573, 0.882, 0.409)
@@ -467,37 +469,44 @@ static func troop(kind:int,far:bool,escort:=false)->Mesh:
 		a.b(cloth, 0, y+1.628, 0, 0.586, 0.071, 0.567)
 		a.b(accent, 0, y+1.83, 0.057, 0.126, 0.169, 0.236)
 		if kind == 1:
-			a.b(INK, 0.286, 0.907, -0.496, 0.731, 1.118, 0.158)
-			a.b(cloth, 0.286, 0.907, -0.577, 0.592, 0.979, 0.047)
-			a.b(BRONZE, 0.286, 0.907, -0.615, 0.079, 1.086, 0.044)
-			a.b(GOLD, 0.286, 0.937, -0.65, 0.265, 0.265, 0.076, PI/4)
-			a.b(iron, 0.286, 0.937, -0.69, 0.145, 0.145, 0.046, PI/4)
+			a.b(INK, 0.286, y+0.907, -0.496, 0.731, 1.118, 0.158)
+			a.b(cloth, 0.286, y+0.907, -0.577, 0.592, 0.979, 0.047)
+			a.b(BRONZE, 0.286, y+0.907, -0.615, 0.079, 1.086, 0.044)
+			a.b(GOLD, 0.286, y+0.937, -0.65, 0.265, 0.265, 0.076, PI/4)
+			a.b(iron, 0.286, y+0.937, -0.69, 0.145, 0.145, 0.046, PI/4)
 		if kind == 2:
 			# 弓臂用错层体素，箭筒从背后高出肩膀。
 			for i in range(-3, 4):
-				a.b(BRONZE, -0.398, 0.918+i*0.181, -0.413+i*i*0.029, 0.085, 0.201, 0.155)
-			a.b(IVORY, -0.398, 0.918, -0.151, 0.021, 1.177, 0.021)
-			a.b(HAIR, 0.246, 1.016, 0.302, 0.204, 0.747, 0.221, -0.227)
-			a.b(IVORY, 0.361, 1.491, 0.302, 0.131, 0.298, 0.118, -0.227)
+				a.b(BRONZE, -0.398, y+0.918+i*0.181, -0.413+i*i*0.029, 0.085, 0.201, 0.155)
+			a.b(IVORY, -0.398, y+0.918, -0.151, 0.021, 1.177, 0.021)
+			a.b(HAIR, 0.246, y+1.016, 0.302, 0.204, 0.747, 0.221, -0.227)
+			a.b(IVORY, 0.361, y+1.491, 0.302, 0.131, 0.298, 0.118, -0.227)
 		elif horse or ally:
 			a.b(HAIR, -0.419, y+1.041, -0.323, 0.071, 1.852, 0.072, 0.094)
 			a.b(accent, -0.479, y+1.832, -0.323, 0.151, 0.173, 0.089)
 			a.b(EDGE, -0.523, y+2.064, -0.323, 0.107, 0.321, 0.072, 0.094)
 		else:
-			a.b(HAIR, -0.395, 0.886, -0.329, 0.07, 0.521, 0.07)
-			a.b(BRONZE, -0.409, 1.082, -0.329, 0.293, 0.068, 0.115)
-			a.b(STEEL, -0.485, 1.441, -0.329, 0.128, 0.713, 0.065, 0.214)
-			a.b(EDGE, -0.554, 1.407, -0.329, 0.049, 0.701, 0.071, 0.214)
+			a.b(HAIR, -0.395,y+0.886,-0.329, 0.07, 0.521, 0.07)
+			a.b(BRONZE, -0.409,y+1.082,-0.329, 0.293, 0.068, 0.115)
+			a.b(STEEL, -0.485,y+1.441,-0.329, 0.128, 0.713, 0.065, 0.214)
+			a.b(EDGE, -0.554,y+1.407,-0.329, 0.049, 0.701, 0.071, 0.214)
 	if escort:
-		a.b(GOLD,0,1.61,0,0.61,0.085,0.57)
-		a.b(GOLD,0,1.91,0.23,0.164,0.19,0.46)
-		a.b(cloth,0,1.09,0.29,0.76,0.93,0.11)
-		a.b(GOLD,0,1.1,0.36,0.33,0.33,0.06,PI/4)
-		a.b(iron,0,1.1,0.4,0.18,0.18,0.06,PI/4)
+		a.b(GOLD,0,y+1.61,0,0.61,0.085,0.57)
+		a.b(GOLD,0,y+1.91,0.23,0.164,0.19,0.46)
+		a.b(cloth,0,y+1.09,0.29,0.76,0.93,0.11)
+		a.b(GOLD,0,y+1.1,0.36,0.33,0.33,0.06,PI/4)
+		a.b(iron,0,y+1.1,0.4,0.18,0.18,0.06,PI/4)
+	if elite:
+		a.b(GOLD,0,y+1.66,0,0.586,0.092,0.558)
+		a.b(GOLD,0,y+1.806,0,0.204,0.224,0.187)
+		a.b(accent,0,y+1.93,0.163,0.147,0.132,0.474)
+		for side:int in SIDES:
+			a.b(GOLD,side*0.372,y+1.283,0,0.264,0.135,0.426)
+			a.b(iron,side*0.372,y+1.207,0,0.276,0.061,0.448)
 	_troops[id] = a.mesh()
 	return _troops[id]
 
-static func _mount(a: Bake) -> void:
+static func _mount(a:Bake,stride:int)->void:
 	const HIDE := 0x8a4431
 	a.b(HIDE, 0, 0.833, 0, 0.69, 0.619, 1.69)
 	a.b(WINE, 0, 0.983, 0, 0.744, 0.449, 0.874)
@@ -512,5 +521,16 @@ static func _mount(a: Bake) -> void:
 		a.b(INK, s*0.212, 1.532, -0.98, 0.062, 0.082, 0.074)
 		a.b(HIDE, s*0.168, 1.744, -0.832, 0.081, 0.183, 0.112)
 		for f: int in SIDES:
-			a.b(HIDE, s*0.23, 0.412, f*0.58+s*0.097, 0.178, 0.582, 0.217)
-			a.b(INK, s*0.23, 0.091, f*0.58+s*0.097, 0.193, 0.182, 0.244)
+			var phase:=TAU*(float(stride)/STRIDE_FRAMES+s*0.085+f*0.215)
+			var reach:=0.48*sin(phase) if stride>=0 else s*0.097
+			var lift:=0.31*maxf(0,-cos(phase)) if stride>=0 else 0.0
+			var shoulder:=Vector2(f*0.58,0.71)
+			var hoof:=Vector2(shoulder.x+reach,0.091+lift)
+			var bend:=shoulder.lerp(hoof,0.49)+Vector2(f*(0.055+lift*0.7),0)
+			_shank(a,HIDE,s*0.23,shoulder,bend,0.193)
+			_shank(a,HAIR,s*0.23,bend,hoof,0.143)
+			a.b(INK,s*0.23,hoof.y,hoof.x,0.193,0.182,0.244)
+static func _shank(a:Bake,color:int,x:float,top:Vector2,bottom:Vector2,width:float)->void:
+	var mid:=(top+bottom)*0.5
+	var delta:=top-bottom
+	a.b(color,x,mid.y,mid.x,width,delta.length()+0.064,width*1.1,0,atan2(delta.x,delta.y))

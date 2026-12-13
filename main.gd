@@ -11,7 +11,7 @@ const BuildPanel = preload("res://builds/build_panel.gd")
 const NAMES = ["刘备", "关羽", "张飞", "赵云"]
 const WEAPONS = ["雌雄双剑", "青龙偃月刀", "丈八蛇矛", "龙胆亮银枪"]
 const MISSIONS = ["汜水关", "虎牢关", "千里走单骑", "长坂坡"]
-const OBJECTIVES = ["夺烽台，冲车破关，斩华雄", "两翼破阵，夺旗单挑吕布", "过五关斩六将，抵渡口", "七进七出，再渡长坂桥"]
+const OBJECTIVES = ["夺烽台，护冲车，连斩三将", "两翼破阵，夺旗单挑吕布", "过五关斩六将，抵渡口", "七进七出，再渡长坂桥"]
 const YEARS = ["初平元年","初平元年","建安五年","建安十三年"]
 const BRIEFS = [
 	"雄关当道，先夺山头烽火，引冲车直抵城下。",

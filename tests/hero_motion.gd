@@ -48,6 +48,20 @@ func _ready()->void:
 		assert(actor._ghost.visible)
 		actor.pose(0,0,"hit",0.4,0)
 		assert(not actor._ghost.visible and actor._trail.get_surface_count()==0)
+	for kind in [0,1,2,3,4]:
+		actor.build(kind)
+		actor.pose(0,1,"idle",0,0)
+		var planted:Vector3=actor._boots[0].global_position
+		var lifted:Vector3=actor._boots[1].global_position
+		var direction:Vector3=-actor.basis.z
+		for step in 6:
+			var delta:Vector3=direction*0.09
+			actor.position+=delta
+			actor.travel(delta)
+			actor.pose(step*0.1,1,"idle",0,0)
+			var support:Vector3=actor._boots[0].global_position
+			assert(support.is_equal_approx(planted),"支撑脚必须留在落地点")
+		assert((actor._boots[1].global_position-lifted).dot(direction)>0,"抬脚向移动方向迈出")
 	actor.build(3)
 	actor.pose(0,0,"heavy",0.4,1)
 	assert(actor._trail.get_surface_count()==0)

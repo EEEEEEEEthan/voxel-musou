@@ -77,7 +77,8 @@ class Frame:
 	var silk:Vector3
 	var turn:=0.0
 	var stride:=0.0
-	var swing:=0.0
+	var phase:=0.0
+	var pace:=0.0
 	var step:=0.0
 	var wide:=0.0
 	var air:=0.0
@@ -97,6 +98,11 @@ var _legs:Array[MeshInstance3D]=[]
 var _boots:Array[MeshInstance3D]=[]
 var _weapons:Array[MeshInstance3D]=[]
 var _size:float
+const CYCLE:=3.86
+const STANCE:=0.26
+var _planted:=[true,true]
+var _distance:=0.0
+var _direction:=Vector3.FORWARD
 var _trail:=ImmediateMesh.new()
 var _ink:=StandardMaterial3D.new()
 var _tint:=StandardMaterial3D.new()
@@ -106,7 +112,9 @@ var _parts_to_echo:Array[MeshInstance3D]=[]
 var _contacts:Dictionary[MeshInstance3D,PackedVector3Array]={}
 func _bind_motion()->void:
 	_contacts.clear()
-	_size=1.22 if _kind==ENEMY else 0.974
+	_size=1.22 if _kind==ENEMY else 1.025
+	_distance=0
+	_direction=Vector3.FORWARD
 	_hair.position=[Vector3(0,0.471,0.391),Vector3(0,0.042,-0.342),Vector3(0,0.042,-0.342),Vector3(0,0.713,0.068),Vector3(0,0.779,0.089)][_kind]
 	if is_instance_valid(_ghost):
 		_ghost.free()
@@ -161,6 +169,12 @@ func _slot(action:String,combo:int)->int:
 		"counter":return 10
 		"musou":return 11
 	return -1
+func travel(delta:Vector3)->void:
+	var horizontal:=delta.slide(Vector3.UP)
+	if horizontal.length_squared()<0.000001 or horizontal.length_squared()>9:
+		return
+	_distance=fposmod(_distance+horizontal.length()/_size,CYCLE)
+	_direction=basis.inverse()*horizontal.normalized()
 func _sample(t:float,run:float,action:String,p:float,slot:int)->Frame:
 	var f:=Frame.new()
 	var score:Array=SCORES[_kind][maxi(0,slot)]
@@ -177,14 +191,15 @@ func _sample(t:float,run:float,action:String,p:float,slot:int)->Frame:
 		weight=1.0
 	var pace:=clampf(run,0,1)*(1.0-weight)*(1.0-f.fall)
 	var breath:=sin(t*3.6)*(1.0-f.fall)*(1.0-weight)
-	var beat:=t*14.0
+	f.phase=_distance/CYCLE
+	f.pace=pace
+	var beat:=TAU*(f.phase-STANCE*0.5)
 	f.stride=sin(beat)*pace
-	f.swing=cos(beat)*pace
 	var facing:=deg_to_rad([9,11,-6,7,23][_kind])
 	var yaw:=facing+0.21*f.stride
 	var lean:=-0.24*pace+hurt*0.49+f.fall*1.51
 	var bank:=-0.058*f.stride+hurt*0.24
-	var center:=Vector3(0,0.766+0.017*breath+absf(f.stride)*0.072-0.416*f.fall,0.489*f.fall)
+	var center:=Vector3(0,0.892+0.017*breath-0.048*cos(beat*2)*pace-0.542*f.fall,0.489*f.fall)
 	var wind:=0.52*pace
 	var lag:=0.0
 	var turn:=0.0
@@ -301,9 +316,9 @@ func _prop(side:int,angles:Vector2,f:Frame,yaw:float,reach:float,block:bool)->Tr
 	var horizontal:=Vector3(sin(a),0,-cos(a))
 	var inverse:=f.body.basis.inverse().scaled(Vector3.ONE*_size)
 	var y:=inverse*(horizontal*cos(b)+Vector3.UP*sin(b))
-	var point:=Vector3(-0.047+0.13*y.z,0.365+0.39*sin(b)+0.08*reach,-0.477-0.071*reach)
+	var point:=Vector3(-0.047+0.13*y.z,0.365+0.39*sin(b)+0.08*reach,-0.558-0.094*reach)
 	if _kind==LIU:
-		point=Vector3(side*0.62,0.154+side*0.08,-0.424-side*f.stride*0.226)
+		point=Vector3(side*0.65,0.101+side*0.08,-0.49-side*f.stride*0.226)
 		point=point.lerp(Vector3(side*0.46,0.51,-0.341)+y*0.409,reach)
 	if block:
 		point=Vector3(side*0.426,0.48,-0.56+side*0.076) if _kind==LIU else Vector3(0,0.601,-0.561)
@@ -316,7 +331,7 @@ func _prop(side:int,angles:Vector2,f:Frame,yaw:float,reach:float,block:bool)->Tr
 	if _kind!=LIU:
 		for s:int in [-1,1]:
 			var offset:=point+y*(s*0.375)-Vector3(s*0.479,0.637,0)
-			point+=offset.limit_length(0.88)-offset
+			point+=offset.limit_length(0.98)-offset
 	var clearance:=maxf(0.0,(f.body*point).y/_size-0.09)
 	b=asin(clampf(sin(b),-clearance/length,clearance/base))
 	y=horizontal*cos(b)+Vector3.UP*sin(b)
@@ -325,6 +340,8 @@ func _prop(side:int,angles:Vector2,f:Frame,yaw:float,reach:float,block:bool)->Tr
 func _link(joint:MeshInstance3D,start:Vector3,end:Vector3)->void:
 	var axis:=end-start
 	var local:=Basis(Quaternion(Vector3.DOWN,axis.normalized()))
+	local.x*=0.82
+	local.z*=0.83
 	local.y*=axis.length()/0.382
 	joint.transform=Transform3D(local,start)
 
@@ -343,7 +360,7 @@ func _contact_lift(part:MeshInstance3D,terrain)->float:
 	return lift
 
 # 姿态计算在主角局部平面进行。结算时再按真实地形修正落点，不能移动战斗坐标。
-func fit_ground(terrain,fall:float,recovering:=false)->void:
+func fit_ground(terrain,fall:float,recovering:=false,moving:=false)->void:
 	if fall<=0:
 		var inverse:=_body.global_transform.affine_inverse()
 		for i in 2:
@@ -352,7 +369,7 @@ func fit_ground(terrain,fall:float,recovering:=false)->void:
 			boot.global_basis=Basis(terrain.ground_tilt(boot.global_position))*boot.global_basis
 			var lift:=_contact_lift(boot,terrain)+0.018
 			# 收招尚未落下的一脚只防穿插，不提前吸到地面。
-			boot.position+=inverse.basis*Vector3.UP*(maxf(lift,0) if recovering else lift)
+			boot.position+=inverse.basis*Vector3.UP*(maxf(lift,0) if recovering or (moving and not _planted[i]) else lift)
 			_link(_legs[i],_legs[i].position,boot.position)
 		return
 	# 倒地后沿接触面倾斜，取各部件在坡上的最低支点，避免肩背、头盔陷地。
@@ -368,32 +385,37 @@ func _arm(i:int,hand:Vector3)->void:
 	var shoulder:=Vector3(s*0.479,0.637,0)
 	var reach:=hand-shoulder
 	var pole:=Vector3(s*0.81,-0.7,0.64).slide(reach.normalized()).normalized()
-	var elbow:=shoulder+reach*0.5+pole*sqrt(maxf(0.006,0.158-reach.length_squared()*0.25))
+	var elbow:=shoulder+reach*0.5+pole*sqrt(maxf(0.006,0.207-reach.length_squared()*0.25))
 	_link(_arms[i],shoulder,elbow)
 	_link(_cuffs[i],elbow,hand)
 func _apply(f:Frame)->void:
 	_body.transform=f.body
 	_head.rotation=f.head
+	_cape.position.z=0.29-0.13*f.fall
 	_cape.rotation=f.cloth
 	_hem.rotation=f.hem
 	_hair.rotation=f.silk
 	var inverse:=f.body.affine_inverse()
 	for i in 2:
 		var side:=i*2-1
-		var raise:=maxf(0,side*f.swing)*0.244+maxf(0,side*f.knee)
-		var pitch:=-raise*2.22+1.36*f.fall
-		var floor_y:=0.387*cos(pitch)+maxf(0.158*sin(pitch),-0.312*sin(pitch))
+		var phase:=fposmod(f.phase+i*0.5,1.0)
+		var swing:=clampf((phase-STANCE)/(1.0-STANCE),0,1)
+		var stride:=CYCLE*(STANCE*0.5-phase+smoothstep(0,1,swing))
+		_planted[i]=phase<=STANCE
+		var raise:=sin(PI*swing)*f.pace*0.31+maxf(0,side*f.knee)
+		var pitch:=-raise*(2.75-2.6*swing)+1.36*f.fall
+		var floor_y:=0.437*cos(pitch)+maxf(0.142*sin(pitch),-0.281*sin(pitch))
 		var shift:=0.23 if f.step*side<0.0 else 1.0
 		var boot:=Basis.from_euler(Vector3(pitch,f.turn-side*(0.181+f.wide),0))
-		var knee:=Vector3(side*(0.242+f.wide*shift),0,side*(0.093+0.26*f.stride-f.step*shift)-0.036)
-		knee=knee.rotated(Vector3.UP,f.turn)
+		var knee:=Vector3(side*(0.242+f.wide*shift),0,side*(0.093*(1-f.pace)-f.step*shift)-0.036)
+		knee=knee.rotated(Vector3.UP,f.turn)+_direction*stride*f.pace
 		knee.y=floor_y+raise*0.62+f.air
 		var hip:=Vector3(side*0.201,0,0).rotated(Vector3.UP,f.turn)
 		var anchor:=f.body.origin/_size+hip
-		var radius:=sqrt(maxf(0.025,0.27-pow(knee.y-anchor.y,2)))
+		var radius:=sqrt(maxf(0.025,0.38+0.27*f.pace-pow(knee.y-anchor.y,2)))
 		var offset:=(knee-anchor).slide(Vector3.UP)
 		knee+=offset.limit_length(radius)-offset
-		var local:=inverse*Transform3D(boot.scaled(Vector3.ONE*_size),knee*_size)
+		var local:=inverse*Transform3D(boot.scaled_local(Vector3(0.82,1.13,0.9)*_size),knee*_size)
 		_boots[i].transform=local
 		_link(_legs[i],inverse.basis*hip*_size,local.origin)
 		if _kind==LIU:

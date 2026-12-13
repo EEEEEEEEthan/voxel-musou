@@ -13,6 +13,8 @@ func _ready() -> void:
 	_forts()
 	_escort()
 	_archers()
+	_spacing()
+	_riders()
 	_flanks()
 	_fire_post()
 	_checkpoint()
@@ -368,6 +370,12 @@ func _archers()->void:
 	b.player=b.campaign.terrain.at(0,-15)
 	b._archery(squad,squad.reload)
 	check(b.volleys.size()>0 and b.volleys[0][0].size()==squad.alive,"弓兵全队齐射")
+	var camera:=Camera.new()
+	add_child(camera)
+	camera.begin(b,true)
+	camera.follow(b,0.1)
+	var shift:=camera._warning_bias
+	check(shift.x>0 and shift.y>0 and camera.yaw==0,"齐射时镜头向右上方弓阵偏移，保留操作方向")
 	var hp:=b.hp
 	b._rain(b.VOLLEY_TIME*0.5)
 	check(b.hp==hp,"落箭前留出闪避时间")
@@ -378,3 +386,72 @@ func _archers()->void:
 	b.player+=Vector3.BACK*b.VOLLEY_RADIUS*2
 	b._rain(b.VOLLEY_TIME)
 	check(b.hp==hp,"离开齐射预警圈可躲避")
+	camera.follow(b,0.1)
+	check(camera._warning_bias.length()<shift.length(),"落箭后镜头回正")
+	camera.free()
+func _spacing()->void:
+	var b:=Battle.new(0,1,1)
+	for squad in b.squads:
+		var leader:=b.units[squad.first]
+		check(leader.elite and leader.hp>b.VITALITY[leader.kind],"每队设强化队长")
+		for i in range(squad.first+1,squad.first+squad.size):
+			check(not b.units[i].elite,"每队只有一名队长")
+	var a:=b.units[1]
+	var c:=b.units[2]
+	a.pos=b.player+Vector3.FORWARD*2
+	c.pos=a.pos
+	b._separate(a,1,0.1)
+	b._separate(c,2,0.1)
+	check(c.pos.distance_to(a.pos)>0,"重叠单位必须分开")
+	for i in 30:
+		b.units[i].pos=b.player+Vector3.FORWARD*2
+	b._start_move("light",1)
+	b._attack()
+	var strikes:=b.hits
+	check(strikes>0 and strikes<=b.LIGHT_TARGETS,"轻击不能扫掉整片人群")
+	for i in 30:
+		b.units[i].hp=1000
+	b._start_move("heavy",3)
+	for i in b.move_set.beats:
+		b._attack()
+		b._next_beat+=1
+	var damaged:=0
+	for i in 30:
+		if b.units[i].hp<1000:
+			damaged+=1
+	check(damaged==b.HEAVY_TARGETS and b.hits-strikes==damaged*b.move_set.beats,"多段重击每段都可命中同一批人，整招共用人数上限")
+func _riders()->void:
+	var b:=Battle.new(0,1,1)
+	var riders:=b.squads[b.ENEMIES/b.SQUAD_SIZE-7]
+	var leader:=b.units[riders.first]
+	var left:=b.units[riders.first+1]
+	var right:=b.units[riders.first+4]
+	check(riders.riders and leader.pos.z>left.pos.z and left.pos.z>right.pos.z and absf(left.pos.x)<absf(right.pos.x),"骑队按锥形展开")
+	b.player=b.campaign.terrain.at(0,-2)
+	var health:=b.hp
+	b._charge(riders,b.FORM_TIME*0.5)
+	check(b.incoming_riders==riders and b.hp==health,"骑兵先警示再冲击")
+	var old:=b.player
+	var saved:=b.snapshot()
+	for i in 90:
+		b._charge(riders,1.0/60)
+		if b.airborne>0:
+			break
+	check(b.hp<health and b.airborne>0,"锥阵冲锋能撞飞主角")
+	b._control(0.2,Vector3.ZERO,{},{"light":true})
+	check(b.air_height>0 and b.player.z>old.z and b.action=="hit","击飞产生高度和位移，不能中途起招")
+	b.restore(saved)
+	riders=b.incoming_riders
+	b.action="guard"
+	b.guard_time=0.8
+	for i in 90:
+		b._charge(riders,1.0/60)
+	check(b.hp==health and b.airborne<=0 and riders.collided,"读档保留冲锋，格挡防止击飞")
+	b=Battle.new(0,1,1)
+	b.player=b.campaign.terrain.at(0,1)
+	old=b.player
+	var peak:=0.0
+	for i in 120:
+		b.advance(1.0/30,Vector3.ZERO,{},{})
+		peak=maxf(peak,b.air_height)
+	check(peak>0 and b.player.z>old.z and b.airborne<=0,"汜水关正面迎击第一队骑兵，确实被撞飞并落地")

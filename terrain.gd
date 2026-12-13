@@ -1,13 +1,13 @@
 extends RefCounted
-const WIDTH:=417
-const LIMIT:=168
-const PASSES:=[Vector2(-14,-12),Vector2(36,-91),Vector2(11,-161),Vector2(-51,-234),Vector2(-8,-311)]
+const WIDTH:=577
+const LIMIT:=235
+const PASSES:=[Vector2(-14,-12),Vector2(36,-91),Vector2(11,-161),Vector2(-51,-234),Vector2(-8,-461)]
 const BRIDGES:=[-87,0,82]
 const FORD_Z:=-6
 const HALF_PORT:=4.5
-const OX:=208
-const OZ:=352
-const Z_MIN:=-340
+const OX:=288
+const OZ:=496
+const Z_MIN:=-488
 const Z_MAX:=48
 class Fort:
 	const MAX_HP:=475.0
@@ -41,6 +41,7 @@ class Fort:
 		full=row[6]
 var forts:Array[Fort]=[]
 var stockade_walls:Array[AABB]=[]
+var cavalry:=PackedVector2Array()
 var archers:=PackedVector2Array()
 var musters:=PackedVector2Array()
 var lanes:Array[Vector4]=[]
@@ -59,9 +60,21 @@ var _cells:Dictionary[Vector2i,Array]={}
 var _elevations:=PackedFloat32Array()
 var _surface:=PackedVector3Array()
 var _roads:=PackedFloat32Array()
+var _erosion:=FastNoiseLite.new()
+static var _baked:Dictionary={}
 func _init(mission:int)->void:
 	stage=mission
+	_erosion.seed=3204+stage*103
+	_erosion.frequency=0.044
+	_erosion.fractal_octaves=4
 	_layout()
+	if _baked.has(stage):
+		var cached:Array=_baked[stage]
+		_roads=cached[0]
+		_elevations=cached[1]
+		_surface=cached[2]
+		_defenses()
+		return
 	_roads.resize(WIDTH)
 	_elevations.resize(WIDTH*WIDTH)
 	_surface.resize(WIDTH*WIDTH)
@@ -74,7 +87,17 @@ func _init(mission:int)->void:
 			3:_roads[row]=0
 		for col in WIDTH:
 			var x:=col-OX
-			_elevations[row*WIDTH+col]=_relief(x,z,_roads[row])+_cliff(x,z)
+			var noise:=_erosion.get_noise_2d(x,z)
+			var edge:=margin_at(x,z)
+			var rim:=smoothstep(0,7,-edge)
+			var texture:=noise*(0.88+rim*9)+_erosion.get_noise_2d(x*3.7,z*3.7)*(0.18+rim*2.6)
+			if stage<2:
+				texture*=smoothstep(-433,-416,z)
+			if stage==3:
+				texture*=smoothstep(6,16,absf(z-river_z(x)))
+			if stage==2:
+				texture*=smoothstep(-483,-467,z)
+			_elevations[row*WIDTH+col]=_relief(x,z,_roads[row])+_cliff(x,z)+texture
 	for fort in forts:
 		var center:=fort.flag
 		var level:=_elevations[_index(center.x,center.z)]
@@ -89,6 +112,7 @@ func _init(mission:int)->void:
 			var slope:=Vector3((_elevations[i+1]-_elevations[i-1])*0.5,0,(_elevations[i+WIDTH]-_elevations[i-WIDTH])*0.5)
 			slope.y=_speed(col-OX,row-OZ,_roads[row])
 			_surface[i]=slope
+	_baked[stage]=[_roads,_elevations,_surface]
 	_defenses()
 func _layout()->void:
 	_clearance.resize(WIDTH*WIDTH)
@@ -104,21 +128,24 @@ func _layout()->void:
 			_path(8,[-4,9,-28,8,-48,-2,-41,-15,-30,-23,-19,-18])
 			_basin(-19,-18,8)
 			_path(4.2,[-19,-18,-14,-11,-6,-9,0,-12])
-			for z in range(-22,-288,-2):
+			for z in range(-22,-438,-2):
 				_segment(Vector2(_siege_x(z),z),Vector2(_siege_x(z-2),z-2),11+3.6*cos(z*0.084))
 			_basin(39,-76,24)
 			_basin(-43,-184,28)
 			_basin(0,-267,27)
 			_path(8,[39,-76,66,-85,89,-110,80,-137,48,-148,11,-138,-26,-155])
 			_path(7,[-43,-184,-84,-196,-93,-215,-74,-245,-44,-247,0,-260])
-			_path(8,[0,-278,0,-292,0,-305])
-			_basin(0,-305,10)
+			_basin(61,-324,29)
+			_path(9,[0,-269,-37,-292,-49,-324,-35,-355,3,-377,22,-392])
+			_path(8,[0,-428,0,-442,0,-455])
+			_basin(0,-455,10)
 			_fort("西麓砦",-55,-29,-46,-2)
 			_fort("云台砦",72,-107,47,-80)
 			_fort("落雁砦",-75,-204,-50,-179)
-			_fort("关前砦",48,-272,6,-245)
-			archers=PackedVector2Array([Vector2(15,-48),Vector2(41,-102),Vector2(-44,-196),Vector2(0,-272)])
-			musters=PackedVector2Array([Vector2(-31,-4),Vector2(-22,-19),Vector2(1,-11),Vector2(37,-72),Vector2(80,-132),Vector2(-43,-184),Vector2(0,-265),Vector2(-84,-230)])
+			_fort("关前砦",34,-418,20,-393)
+			archers=PackedVector2Array([Vector2(15,-48),Vector2(41,-102),Vector2(-47,-208),Vector2(63,-340)])
+			musters=PackedVector2Array([Vector2(-31,-4),Vector2(-22,-19),Vector2(33,-60),Vector2(37,-72),Vector2(80,-132),Vector2(-43,-184),Vector2(0,-265),Vector2(-84,-230),Vector2(-47,-318),Vector2(63,-317),Vector2(1,-412)])
+			cavalry=PackedVector2Array([Vector2(0,-26),Vector2(-43,-185),Vector2(3,-406)])
 		1:
 			_path(10,[-12,19,0,10,13,4,16,-4,19,-19])
 			_basin(0,17,20)
@@ -128,20 +155,25 @@ func _layout()->void:
 			_basin(19,-19,10)
 			_basin(86,-126,20)
 			_basin(-15,-118,24)
-			_path(8,[-15,-118,3,-142,7,-173,-6,-188,0,-211,2,-230])
-			_basin(0,-211,22)
-			_path(10,[-94,-241,-62,-255,-30,-235,2,-230,45,-238,74,-256,94,-241])
+			_path(8,[-15,-118,3,-142,7,-173,-6,-188,-49,-212,-65,-248,-52,-282,-11,-311,0,-361,2,-380])
+			_basin(0,-361,22)
+			_basin(-65,-245,23)
+			_path(9,[-6,-188,31,-214,69,-230,88,-267,56,-296,14,-291,-11,-311])
+			_path(10,[-131,-391,-97,-415,-55,-382,2,-380,54,-388,106,-410,131,-391])
 			for side in [-1,1]:
-				_basin(side*94,-241,19)
+				_basin(side*131,-391,19)
 			_fort("前锋砦",-38,-24,-28,6)
 			_fort("苍松砦",-120,-116,-93,-85)
 			_fort("白狼砦",80,-87,96,-65)
-			_fort("北山砦",32,-181,4,-152)
-			archers=PackedVector2Array([Vector2(-84,-33),Vector2(61,-39),Vector2(-12,-123),Vector2(5,-173)])
-			musters=PackedVector2Array([Vector2(-45,-15),Vector2(-86,-94),Vector2(28,-24),Vector2(101,-96),Vector2(-15,-118),Vector2(2,-205),Vector2(-94,-241),Vector2(94,-241),Vector2(-54,-140),Vector2(56,-134)])
+			_fort("北山砦",-89,-274,-63,-245)
+			archers=PackedVector2Array([Vector2(-84,-33),Vector2(61,-39),Vector2(-12,-123),Vector2(-7,-330)])
+			musters=PackedVector2Array([Vector2(-45,-15),Vector2(-86,-94),Vector2(28,-24),Vector2(101,-96),Vector2(-15,-118),Vector2(2,-355),Vector2(-131,-391),Vector2(131,-391),Vector2(-65,-245),Vector2(84,-259),Vector2(-54,-140),Vector2(56,-134)])
+			cavalry=PackedVector2Array([Vector2(-99,-67),Vector2(108,-99),Vector2(1,-176)])
 		2:
 			_basin(0,17,20)
-			_path(9,[0,12,-11,6,-14,-5,-14,-16,-29,-39,-17,-57,10,-61,34,-72,36,-91,36,-105,63,-127,49,-149,11,-151,11,-166,-10,-183,-45,-177,-81,-196,-78,-211,-51,-226,-51,-239,-42,-258,1,-261,24,-278,-4,-299,-8,-311,-8,-321,-13,-334])
+			_path(9,[0,12,-11,6,-14,-5,-14,-16,-29,-39,-17,-57,10,-61,34,-72,36,-91,36,-105,63,-127,49,-149,11,-151,11,-166,-10,-183,-45,-177,-81,-196,-78,-211,-51,-226,-51,-239,-42,-258,1,-261,24,-278,68,-291,91,-317,88,-356,45,-372,22,-411,-3,-439,-8,-461,-8,-473,-13,-484])
+			_path(7,[24,-278,-19,-303,-39,-343,-16,-371,27,-378,45,-372])
+			_basin(88,-345,24)
 			_path(7,[-17,-57,-41,-69,-64,-62,-78,-79])
 			_path(7,[34,-72,66,-59,85,-78])
 			_path(7,[-78,-211,-103,-201,-119,-218])
@@ -155,26 +187,32 @@ func _layout()->void:
 			_fort("伏牛砦",-5,-42,-23,-25,1)
 			_fort("古寺砦",26,-131,46,-114,2)
 			_fort("驿前砦",-46,-205,-48,-179,3)
-			_fort("津口砦",-33,-285,-37,-257,4)
-			archers=PackedVector2Array([Vector2(11,-62),Vector2(62,-127),Vector2(-81,-199),Vector2(23,-278)])
+			_fort("津口砦",55,-408,46,-372,4)
+			archers=PackedVector2Array([Vector2(11,-62),Vector2(62,-127),Vector2(-81,-199),Vector2(74,-360)])
+			cavalry=PackedVector2Array([Vector2(-27,-40),Vector2(50,-143),Vector2(90,-347)])
 		3:
 			_path(10,[-87,3,-74,24,-42,26,0,12,32,25,62,22,82,3])
 			_basin(0,20,19)
 			for x in BRIDGES:
 				_segment(Vector2(x,4),Vector2(x,-14),3.65)
-			_path(9,[-87,-13,-100,-32,-87,-65,-106,-93,-128,-120,-112,-152,-87,-166])
-			_path(10,[0,-14,9,-47,-8,-75,-40,-96,-37,-129,-6,-143,10,-165,-4,-201,-29,-224])
-			_path(9,[82,-13,64,-46,74,-72,96,-93,99,-128,76,-159,92,-195,69,-211])
+			_path(9,[-87,-13,-100,-32,-87,-65,-106,-93,-128,-120,-112,-152,-87,-166,-100,-214,-152,-255,-145,-303,-101,-330])
+			_path(10,[0,-14,9,-47,-8,-75,-40,-96,-37,-129,-6,-143,10,-165,-4,-201,-29,-224,-27,-278,6,-309,-11,-350,-64,-371])
+			_path(9,[82,-13,64,-46,74,-72,96,-93,99,-128,76,-159,92,-195,69,-211,83,-255,132,-281,149,-328,113,-366])
 			_path(6,[-87,-65,-63,-57,-44,-73,-40,-96])
 			_path(7,[10,-165,33,-188,58,-171,76,-159])
-			for camp in [Vector2(-87,-65),Vector2(96,-93),Vector2(-6,-143),Vector2(-87,-166),Vector2(69,-211),Vector2(-29,-224),Vector2(99,-128)]:
+			_path(7,[-100,-214,-69,-239,-29,-224])
+			_path(7,[6,-309,42,-328,93,-305,132,-281])
+			cavalry=PackedVector2Array([Vector2(-98,-39),Vector2(6,-40),Vector2(140,-311)])
+			for camp in [Vector2(-87,-65),Vector2(96,-93),Vector2(-6,-143),Vector2(-101,-330),Vector2(113,-366),Vector2(-64,-371),Vector2(99,-128),Vector2(95,-269),Vector2(-72,-235)]:
 				_basin(camp.x,camp.y,18)
 				musters.append(camp)
 			_fort("渡头砦",36,-57,8,-33)
 			_fort("赤壁砦",-129,-87,-91,-64)
 			_fort("井东砦",121,-114,90,-82)
-			_fort("龙坡砦",-44,-164,-37,-128)
-			archers=PackedVector2Array([Vector2(-100,-35),Vector2(9,-44),Vector2(65,-46),Vector2(77,-161)])
+			_fort("龙坡砦",-57,-302,-27,-265)
+			archers=PackedVector2Array([Vector2(-91,-60),Vector2(0,-62),Vector2(65,-46),Vector2(104,-271)])
+	for point in cavalry:
+		_basin(point.x,point.y,15)
 	for point in archers:
 		_basin(point.x,point.y,9)
 func _fort(label:String,x:float,z:float,approach_x:float,approach_z:float,sector:=-1)->void:
@@ -184,7 +222,7 @@ func _fort(label:String,x:float,z:float,approach_x:float,approach_z:float,sector
 	_basin(x,z,16)
 	_path(7,[approach_x,approach_z,x,z+16,x,z])
 func _siege_x(z:float)->float:
-	return 39*smoothstep(24,77,-z)-82*smoothstep(97,173,-z)+43*smoothstep(199,251,-z)
+	return 39*smoothstep(24,77,-z)-82*smoothstep(97,173,-z)+43*smoothstep(199,251,-z)+61*smoothstep(264,322,-z)-61*smoothstep(348,420,-z)
 func _path(r:float,points:Array)->void:
 	var knots:=PackedVector2Array()
 	for i in range(0,points.size(),2):
@@ -196,7 +234,7 @@ func _path(r:float,points:Array)->void:
 		var last:=a
 		for j in range(1,count+1):
 			var next:=a.cubic_interpolate(b,knots[maxi(0,i-1)],knots[mini(i+2,knots.size()-1)],float(j)/count)
-			var width:=r*(1.0+0.13*sin(next.y*0.21+next.x*0.13)+0.08*cos(next.x*0.41))
+			var width:=maxf(3.8,r*(1.0+0.19*sin(next.y*0.21+next.x*0.13)+0.22*_erosion.get_noise_2dv(next*2.5)))
 			_segment(last,next,width)
 			last=next
 func _basin(x:float,z:float,r:float)->void:
@@ -235,13 +273,13 @@ func _cliff(x:float,z:float)->float:
 	var shelf:=sin(z*0.48+x*0.33)*0.65+cos(x*0.58-z*0.16)*0.55
 	var rise:=minf(d*1.6,2.5)+(3.4+ridge*13+shelf)*smoothstep(0,10,d)
 	if stage<2:
-		rise*=smoothstep(0,9,absf(z+292))
-		if z<-286:
+		rise*=smoothstep(0,9,absf(z+442))
+		if z<-436:
 			rise*=smoothstep(19,32,absf(x))
 	if stage==3:
 		rise*=smoothstep(5.6,12,absf(z-river_z(x)))
 	if stage==2:
-		rise*=smoothstep(-340,-325,z)
+		rise*=smoothstep(-490,-475,z)
 	return rise
 func _shore(p:Vector3,radius:float)->Vector3:
 	var i:=_index(p.x,p.z)
@@ -266,24 +304,24 @@ func _hill(x:float,z:float,cx:float,cz:float,w:float,d:float)->float:
 	var delta:=Vector2((x-cx)/w,(z-cz)/d)
 	return 1.0-smoothstep(0,1,delta.length())
 func _relief(x:float,z:float,road:float)->float:
-	var edge:=(1.0-smoothstep(143,162,absf(x)))*(1.0-smoothstep(25,47,z))
-	edge*=smoothstep(-287,-264,z) if stage<2 else smoothstep(-335,-315,z)
+	var edge:=(1.0-smoothstep(192,215,absf(x)))*(1.0-smoothstep(25,47,z))
+	edge*=smoothstep(-437,-414,z) if stage<2 else smoothstep(-485,-465,z)
 	if edge<=0 and stage!=3:
 		return 0
 	var h:=0.0
 	match stage:
 		0:
-			h=7.6*_hill(x,z,-19,-18,20,22)+5.6*_hill(x,z,65,-104,64,67)
+			h=12.2*_hill(x,z,61,-321,90,93)+7.6*_hill(x,z,-19,-18,20,22)+5.6*_hill(x,z,65,-104,64,67)
 			h+=9.5*_hill(x,z,-58,-189,72,60)-1.2*_hill(x,z,13,-8,15,13)
 		1:
-			h=8.2*_hill(x,z,19,-19,19,21)+14.8*_hill(x,z,-86,-94,65,73)
-			h-=2.4*_hill(x,z,0,-211,36,36)
+			h=14*_hill(x,z,72,-249,84,99)+8.2*_hill(x,z,19,-19,19,21)+14.8*_hill(x,z,-86,-94,65,73)
+			h-=2.4*_hill(x,z,0,-361,36,36)
 			h+=1.4*sin(x*0.18)*cos(z*0.16)*smoothstep(-69,-22,z)
 		2:
 			var foothills:=(1.0+sin(z*0.21+x*0.05))*2.6*smoothstep(5,20,absf(x-road))
 			h=foothills+3.4*(1.0+cos((z+38)*PI/32))*0.5
 		3:
-			h=8.8*_hill(x,z,-99,-121,70,89)+6.7*_hill(x,z,87,-181,69,82)
+			h=12*_hill(x,z,-135,-291,100,126)+9*_hill(x,z,113,-309,80,110)+8.8*_hill(x,z,-99,-121,70,89)+6.7*_hill(x,z,87,-181,69,82)
 			h+=4.6*_hill(x,z,72,-58,40,39)-1.6*_hill(x,z,0,-35,12,25)
 			var bank:=absf(z-river_z(x))
 			var channel:=1.0-smoothstep(3.2,6.3+sin(x*0.27),bank)
@@ -366,15 +404,15 @@ func _defenses()->void:
 		_add(x,z+10,8,1.2,4,false,-2-i)
 	if stage<2:
 		for sign_x in [-1,1]:
-			_add(sign_x*32.5,-292.0,55,5.5,9.5)
+			_add(sign_x*32.5,-442.0,55,5.5,9.5)
 			for x in [6.7,19.0,34.0]:
-				_add(sign_x*x,-289.3,2.9,1.7,9.6)
-			_add(sign_x*7,-288.1,1.6,1.6,2.2)
-			_add(sign_x*10.7,-288.7,0.4,0.4,11.25)
+				_add(sign_x*x,-439.3,2.9,1.7,9.6)
+			_add(sign_x*7,-438.1,1.6,1.6,2.2)
+			_add(sign_x*10.7,-438.7,0.4,0.4,11.25)
 			for i in 2:
-				_add(sign_x*15,-300.5-i*8.4,11,6.4,7)
+				_add(sign_x*15,-450.5-i*8.4,11,6.4,7)
 	if stage==0:
-		_add(0,-292.0,10,1.2,8,true)
+		_add(0,-442.0,10,1.2,8,true)
 		_crosswall(29,-80,12)
 		_crosswall(-54,-190,13)
 	if stage==1:

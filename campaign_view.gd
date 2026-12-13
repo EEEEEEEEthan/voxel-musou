@@ -91,7 +91,7 @@ func sync(b,t:float)->void:
 					_standard(c.wing(false),RED,t)
 					_ring(c.wing(false),4.4,c.beacon/c.WING_POWER,22,GOLD)
 				if b.point==2:
-					var stores:Vector3=_terrain.at(c.flank*94,-241)
+					var stores:Vector3=_terrain.at(c.flank*131,-391)
 					for j in 6:
 						var x:=float(j%3-1)*1.52
 						var y:=0.67+floorf(j/3.0)*1.32
@@ -138,6 +138,9 @@ func sync(b,t:float)->void:
 		_fort(fort,t)
 		if b.celebration>0 and b.claimed==i:
 			_victory(fort.flag,1.0-b.celebration/b.FANFARE)
+	var charge=b.incoming_riders
+	if charge:
+		_wedge_warning(charge,b,t)
 	for wave in b.volleys:
 		_arrow_rain(wave,1.0-wave[2]/b.VOLLEY_TIME,b.VOLLEY_RADIUS)
 	_props.visible_instance_count=_count
@@ -347,3 +350,28 @@ func _arrow_rain(wave:Array,f:float,radius:float)->void:
 		_light(point-dir*1.44,Vector3(0.048,0.048,2.9),GOLD,basis)
 		_light(point,Vector3(0.12,0.12,0.58),CREAM,basis)
 		_light(point+dir*0.37,Vector3(0.15,0.15,0.24),FIRE,basis)
+func _wedge_warning(squad,b,t:float)->void:
+	var heading:Vector3=squad.facing
+	var right:=heading.cross(Vector3.UP)
+	var axis:=Basis.looking_at(heading)
+	var start:float=clampf((squad.charge-b.FORM_TIME)*b.RIDE_SPEED,0,squad.length)
+	var tint:=FIRE if squad.charge<b.FORM_TIME else GOLD
+	for j in range(0,ceili(squad.length-start),2):
+		var center:Vector3=squad.origin+heading*(start+j)
+		for side in [-1,1]:
+			var p:Vector3=center+right*7.5*side
+			p.y=_terrain.height(p)+0.16
+			_light(p,Vector3(0.14,0.11,1.42),tint,axis)
+			if j%6==0:
+				p=center+right*side*0.65+heading*fmod(t*7,4)
+				p.y=_terrain.height(p)+0.19
+				_light(p,Vector3(0.24,0.14,1.91),GOLD,axis*Basis(Vector3.UP,-side*0.77))
+	if start<=0:
+		return
+	for i in range(squad.first,squad.first+squad.size,2):
+		var unit=b.units[i]
+		if unit.hp<=0 or not unit.moving:
+			continue
+		var f:=fmod(t*2.9+i*0.27,1)
+		var dust:Vector3=unit.pos-heading*(0.6+f*2.5)+Vector3.UP*(0.2+f*0.57)
+		_box(dust,0,0,0,0.42+f,0.27,0.54+f,CREAM if b.stage==1 else Color("b58a5d"),axis)

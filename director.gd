@@ -22,6 +22,7 @@ var _event_side := 1.0
 var _focus_pull := Vector3.ZERO
 var _framed := false
 var _tracking := false
+var _warning_bias:=Vector3.ZERO
 
 func orbit(motion: Vector2):
 	yaw -= motion.x * 0.003
@@ -38,6 +39,7 @@ func begin(b: Battle, resume: bool):
 	_focus_pull = Vector3.ZERO
 	_framed = false
 	_tracking = false
+	_warning_bias=Vector3.ZERO
 	_arm = 1.0
 	opening = 0 if resume else 1.0
 	fov = 61.0 if resume else 68.0
@@ -129,10 +131,21 @@ func follow(b: Battle, dt: float):
 		desired=desired.lerp(sweep,fanfare)
 		lens+=6*fanfare
 	_offset = _offset.lerp(desired,1-exp(-12*dt)) if not _offset.is_zero_approx() else desired
-	var pivot := center + Vector3.UP*1.52
+	var pivot:=center+Vector3.UP*(1.52+b.air_height*0.49)
 	var look := pivot + forward*(1.1+wide*17) + side*0.34 + _focus_pull
 	if locked:
 		look += aim.limit_length(6)*0.28
+	var danger:=b.danger.slide(Vector3.UP)
+	var bias:=Vector3.ZERO
+	if danger.length_squared()>4 and not b.campaign.duel and fanfare<=0:
+		var heading:=danger.normalized()
+		var weight:=0.54 if locked else 1.0
+		var turn_to:=clampf(side.dot(heading)*1.98,-1.64,1.64)
+		var lift:=0.38 if b.incoming_riders else 1.12
+		bias=(side*turn_to+Vector3.UP*lift)*weight
+	_warning_bias=_warning_bias.lerp(bias,1-exp(-dt*(6 if bias!=Vector3.ZERO else 4)))
+	look+=_warning_bias
+	lens+=_warning_bias.length()*2.5
 	if fanfare>0:
 		var flag:Vector3=b.campaign.terrain.forts[b.claimed].flag
 		look=look.lerp(flag+Vector3.UP*2.5,fanfare)

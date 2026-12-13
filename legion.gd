@@ -26,6 +26,7 @@ var _hit_material := StandardMaterial3D.new()
 var _hero_flash := false
 var _boss_flash := false
 var _feet := 0.0
+var _gallop:=0
 
 func _batch(mesh: Mesh, capacity: int, colors := false) -> MultiMesh:
 	var m := MultiMesh.new()
@@ -53,6 +54,12 @@ func build(b: Battle):
 		models.append(_batch(white,Battle.UNIT_CAP))
 	models.append(_batch(Actors.troop(4,false,true),Battle.ESCORT_SIZE))
 	models.append(_batch(Actors.troop(4,true,true),Battle.ESCORT_SIZE))
+	for kind in 5:
+		models.append(_batch(Actors.troop(kind,false,false,true),ceili(float(Battle.UNIT_CAP)/Battle.SQUAD_SIZE)))
+	_gallop=models.size()
+	for elite:bool in [false,true]:
+		for step in Actors.STRIDE_FRAMES:
+			models.append(_batch(Actors.troop(3,false,false,elite,step),ceili(float(Battle.UNIT_CAP)/Battle.SQUAD_SIZE) if elite else Battle.UNIT_CAP))
 	hero = Actors.new()
 	enemy = Actors.new()
 	add_child(hero)
@@ -133,9 +140,14 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 	if _boss_flash != (b.boss.flash>0 and b.result==""):
 		_boss_flash = not _boss_flash
 		_flash(enemy,_boss_flash)
-	running = lerpf(running, clampf(b.speed.length()/8.0,0,1), 1-exp(-15*dt))
-	hero.position = b.player
-	hero.rotation.y = atan2(-b.face.x, -b.face.z) if menu else lerp_angle(hero.rotation.y, atan2(-b.face.x,-b.face.z),1-exp(-25*dt))
+	var delta:=(b.player-hero.position).slide(Vector3.UP)
+	var walking:=not menu and b.result=="" and b.airborne<=0 and dt>0 and delta.length_squared()<9
+	running=clampf(delta.slide(Vector3.UP).length()/maxf(dt*1.5,0.001),0,1) if walking else 0.0
+	hero.position=b.player+Vector3.UP*b.air_height
+	var yaw:=atan2(-b.face.x,-b.face.z)
+	hero.rotation=Vector3(0,yaw if menu else lerp_angle(hero.rotation.y,yaw,1-exp(-25*dt)),0)
+	if walking:
+		hero.travel(delta)
 	if b.result == "lose":
 		hero.basis = Basis(Vector3.UP,atan2(-b.face.x,-b.face.z))
 		hero.pose(t,0,"dead",minf(1,end_time),1)
@@ -146,10 +158,16 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 		hero.fit_ground(b.campaign.terrain,0,pose<1)
 	else:
 		hero.pose(t,running,b.action,b.progress,b.combo)
+		if b.airborne>0:
+			hero.rotate_object_local(Vector3.RIGHT,-sin(PI*b.progress)*0.85)
+		if walking and b.action=="idle":
+			hero.fit_ground(b.campaign.terrain,0,false,running>0)
 	var boss := b.boss
 	enemy.visible = boss.hp > 0 or boss.fall > 0
+	var boss_delta:=boss.pos-enemy.position
 	enemy.position = boss.pos
 	enemy.basis = Basis(Vector3.UP,atan2(-boss.face.x, -boss.face.z))
+	enemy.travel(boss_delta)
 	if boss.hp <= 0:
 		var fall := clampf(1-boss.fall/0.55+end_time,0,1)
 		enemy.pose(t,0,"dead",fall,1)
@@ -174,6 +192,7 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 	var cam := camera.position
 	var forward := -camera.basis.z
 	var near_dist := 16*16 if high else 10*10
+	var horse_dist:=46*46 if high else 26*26
 	var index := 0
 	for u in b.units:
 		index += 1
@@ -191,9 +210,12 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 			var a := (u.pos - b.player).slide(Vector3.UP)
 			if a.dot(ray) > 0 and absf(a.cross(ray.normalized()).y) < 1.25:
 				continue
-		var id := u.kind + (0 if d2 < near_dist else 5)
+		var detailed:=d2<(horse_dist if u.kind==3 else near_dist)
+		var id:=u.kind+(0 if detailed else 5)
 		if index>b.escort.first and index<=b.escort.first+b.escort.size:
 			id=15 if d2<near_dist else 16
+		if u.elite:
+			id=17+u.kind
 		if u.flash > 0 and end_time < 0.11 and d2 < 23*23:
 			id = u.kind+10
 		var p := u.pos
@@ -216,13 +238,19 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 			basis *= Basis(Vector3.FORWARD,0.24*tension if u.style else -0.18*tension)
 		elif u.recovery > 0:
 			basis *= Basis(Vector3.RIGHT,-0.48*u.recovery/0.38)
+		elif u.kind==3 and detailed and u.moving and u.flash<=0:
+			var stride:=fposmod(t*2.85+index*0.37,1.0)
+			id=_gallop+floori(stride*Actors.STRIDE_FRAMES)+(Actors.STRIDE_FRAMES if u.elite else 0)
+			p.y+=0.07+sin(TAU*stride)*0.066
+			basis*=Basis(Vector3.RIGHT,cos(TAU*stride)*0.095)
 		elif u.moving:
 			p.y += absf(sin(phase))*0.09
 			if id < 5:
 				basis = basis * Basis(Vector3.FORWARD,sin(phase)*0.075)
 		elif u.wait > 1.25 and id < 5:
 			basis = basis * Basis(Vector3.RIGHT,-0.21)
-		models[id].set_instance_transform(count[id], Transform3D(basis, p))
+		var stature:=1.02 if u.elite else 0.91
+		models[id].set_instance_transform(count[id],Transform3D(basis.scaled_local(Vector3.ONE*stature),p))
 		count[id] += 1
 		if high or d2 < 20*20:
 			_shadow(foot,shadows,1.45 if u.kind == 3 else 1.0)

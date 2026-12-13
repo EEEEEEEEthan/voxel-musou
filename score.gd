@@ -170,6 +170,13 @@ func fx(event:String)->void:
 			_play("gong",-6,1.24)
 			_play("drum",-4,0.71)
 			_voice.play()
+		"charge":
+			_play("gong",-4,0.73)
+			_play("rim",-3,0.58)
+			_clash_left=5.0
+		"gallop":
+			_play("wind",-2,0.61)
+			_play("drum",-2,0.82)
 		"volley":
 			_play("twang",-3,0.72)
 			_play("twang",-5,1.26)

@@ -4,7 +4,7 @@ var obstacles: Array[AABB] = []
 
 const SKY_SHADER := preload("res://world_sky.gdshader")
 const WIND_SHADER := preload("res://world_wind.gdshader")
-const DOOR := AABB(Vector3(-5, 0, -292.6), Vector3(10, 8, 1.2))
+const DOOR := AABB(Vector3(-5, 0, -442.6), Vector3(10, 8, 1.2))
 const WOOD := Color("744331")
 const BEAM := Color("462931")
 const RED := Color("a53924")
@@ -266,7 +266,7 @@ func _paint_field() -> void:
 	_ground.fill(_soil)
 	var noise:=FastNoiseLite.new()
 	noise.seed=873+_stage
-	noise.frequency=0.058
+	noise.frequency=0.082
 	noise.fractal_octaves=4
 	for z in range(-Land.OZ,Land.WIDTH-1-Land.OZ):
 		for x in range(-Land.OX,Land.OX):
@@ -279,26 +279,26 @@ func _paint_field() -> void:
 			if edge<0:
 				tint=rock.lerp(tint,smoothstep(2,10,-edge+patch*5))
 				var shore:bool=_stage==3 and absf(z-_terrain.river_z(x))<7
-				var fort:=_stage<2 and z<-284 and absf(x)<55
-				if edge<-2.5 and _rng.randf()<0.034 and not shore and not fort and not (_stage==2 and z<-327):
+				var fort:=_stage<2 and z<-434 and absf(x)<55
+				if edge<-2.5 and _rng.randf()<0.021+0.046*smoothstep(-31,-6,edge) and not shore and not fort and not (_stage==2 and z<-477):
 					_outcrop(x,z,edge,rock,tint)
 			else:
-				var road:float=_terrain.trail_at(x,z)+fine*0.85+patch*0.9
+				var road:float=_terrain.trail_at(x,z)+fine*1.6+patch*1.35
 				tint=_road.lerp(tint,smoothstep(-1.2,1.5,road))
 				if absf(road+1.4)<0.42:
 					tint=tint.darkened(0.09)
-			var shade:=clampf(0.07+0.16*patch+0.11*fine+0.22*(1.0-smoothstep(0,2.5,absf(edge))),-0.13,0.46)
+			var shade:=clampf(0.07+0.29*patch+0.19*fine+0.22*(1.0-smoothstep(0,2.5,absf(edge))),-0.13,0.46)
 			_paint(x,z,1,1,tint.darkened(shade))
-	for i in 68000:
-		var x:=_rand(-160,160)
-		var z:=_rand(-338,42)
+	for i in 134000:
+		var x:=_rand(-220,220)
+		var z:=_rand(-486,42)
 		var c:=_ground.get_pixel(int((x+Land.OX)*SCALE),int((z+Land.OZ)*SCALE))
 		_paint(x,z,_rand(0.14,1.8),_rand(0.12,0.7),_tint(c,0.18))
 	if _stage==0:
 		for row in 42:
 			for col in range(-4,4):
 				if row<32 or _rng.randf()>(row-32)*0.1:
-					_paint(col*1.25+(row%2)*0.5,-307+row*0.625,1.125,0.5,_tint(_stone.lightened(0.08)))
+					_paint(col*1.25+(row%2)*0.5,-457+row*0.625,1.125,0.5,_tint(_stone.lightened(0.08)))
 func _finish_ground() -> void:
 	_ground.blend_rect(_shade, GROUND, Vector2i.ZERO)
 	_shade = null
@@ -420,82 +420,82 @@ func _river()->void:
 			_banner(x+side*4.0,0,z+5.4,6.2,1.21)
 func _fort() -> void:
 	# 门洞过梁只挡相机，角色忽略高空障碍；两侧墩台内沿恰好位于 ±5。
-	obstacles.append(AABB(Vector3(-5, 8, -294.6), Vector3(10, 2, 5.6)))
+	obstacles.append(AABB(Vector3(-5, 8, -444.6), Vector3(10, 2, 5.6)))
 	for side in [-1, 1]:
 		var x: float = side * 32.5
-		_box(x, 4.75, -292, 55, 9.5, 5, _stone.darkened(0.24))
-		_block(x, -292, 55, 9.5, 5.5)
-		_shadow(x, -292, 55, 5.5, 5)
+		_box(x, 4.75, -442, 55, 9.5, 5, _stone.darkened(0.24))
+		_block(x, -442, 55, 9.5, 5.5)
+		_shadow(x, -442, 55, 5.5, 5)
 		for row in 10:
 			for col in 22:
 				var bx: float = side * (6.25 + 2.5 * col + (row % 2) * 1.1)
 				var color := _tint(_stone.darkened(0.19 - row * 0.018))
-				_box(bx, 0.47 + row * 0.94, -289.48, 2.455, 0.89, _rand(0.2, 0.44), color)
-		_box(x, 0.5, -292, 55, 1.0, 5.7, _stone.darkened(0.25))
-		_box(x, 8.85, -292, 55, 0.35, 5.65, _stone.lightened(0.1))
-		_box(x, 9.35, -292, 55, 0.40, 5.75, _stone.darkened(0.22))
+				_box(bx, 0.47 + row * 0.94, -439.48, 2.455, 0.89, _rand(0.2, 0.44), color)
+		_box(x, 0.5, -442, 55, 1.0, 5.7, _stone.darkened(0.25))
+		_box(x, 8.85, -442, 55, 0.35, 5.65, _stone.lightened(0.1))
+		_box(x, 9.35, -442, 55, 0.40, 5.75, _stone.darkened(0.22))
 		for j in range(10, 59, 2):
-			_box(side * j, 10.1, -289.86, 1.24, 1.28, 1, _tint(_stone))
-			_box(side * j, 10.8, -289.86, 1.36, 0.24, 1.15, SNOW if _stage == 1 else _stone.lightened(0.1))
+			_box(side * j, 10.1, -439.86, 1.24, 1.28, 1, _tint(_stone))
+			_box(side * j, 10.8, -439.86, 1.36, 0.24, 1.15, SNOW if _stage == 1 else _stone.lightened(0.1))
 		for j in [6.7, 19.0, 34.0, 49.0]:
 			var bx: float = side * j
-			_block(bx, -289.3, 2.9, 9.6, 1.7)
-			_box(bx, 4.8, -289.3, 2.88, 9.6, 1.65, _stone.darkened(0.22))
+			_block(bx, -439.3, 2.9, 9.6, 1.7)
+			_box(bx, 4.8, -439.3, 2.88, 9.6, 1.65, _stone.darkened(0.22))
 			for row in 6:
-				_box(bx, row * 1.58 + 0.78, -288.5, 2.74, 1.52, 0.32, _tint(_stone))
-			_box(bx, 9.55, -289, 3.15, 0.4, 2.5, _stone.lightened(0.08))
-		_brazier(side * 7.0, 0, -288.1, 1.12, true)
-		_block(side * 7.0, -288.1, 1.6, 2.2, 1.6)
-		_shadow(side * 7.0, -288.1, 1.6, 1.6, 1.7)
+				_box(bx, row * 1.58 + 0.78, -438.5, 2.74, 1.52, 0.32, _tint(_stone))
+			_box(bx, 9.55, -439, 3.15, 0.4, 2.5, _stone.lightened(0.08))
+		_brazier(side * 7.0, 0, -438.1, 1.12, true)
+		_block(side * 7.0, -438.1, 1.6, 2.2, 1.6)
+		_shadow(side * 7.0, -438.1, 1.6, 1.6, 1.7)
 		for j in [14, 24, 41]:
-			_banner(side * j, 9.6, -290, 6.4, 1.65)
-			_brazier(side * (j + 2), 9.6, -290, 0.78, j == 24)
-		_banner(side * 10.7, 0, -288.7, 11.25, 2.6)
-		_block(side * 10.7, -288.7, 0.4, 11.25, 0.4)
-		_tower(side * 32, 9.5, -292, 10.0, 7.0, 2 if _stage == 0 else 1)
+			_banner(side * j, 9.6, -440, 6.4, 1.65)
+			_brazier(side * (j + 2), 9.6, -440, 0.78, j == 24)
+		_banner(side * 10.7, 0, -438.7, 11.25, 2.6)
+		_block(side * 10.7, -438.7, 0.4, 11.25, 0.4)
+		_tower(side * 32, 9.5, -442, 10.0, 7.0, 2 if _stage == 0 else 1)
 		# 城后民居，留出中央街道和返身观察时的纵深。
 		for j in 3:
-			var z := -300.5 - j * 8.4
+			var z := -450.5 - j * 8.4
 			_block(side * 15, z, 11, 7, 6.4)
 			_box(side * 15, 1.25, z, 11, 2.5, 6.4, _stone)
 			_tower(side * 15, 2.5, z, 11, 6.4, 1)
-	_box(0, 8.92, -292, 10, 1.84, 5.2, _stone)
-	_box(0, 8.34, -289.26, 10.6, 0.68, 0.55, BEAM)
-	_box(0, 8.74, -289.24, 11.5, 0.13, 0.65, GOLD)
-	_box(0, 9.55, -292, 18, 0.67, 7.8, _stone.darkened(0.25))
-	_box(0, 9.11, -288.05, 4.2, 1.42, 0.28, GOLD)
-	_box(0, 9.11, -287.88, 3.96, 1.18, 0.12, BEAM)
+	_box(0, 8.92, -442, 10, 1.84, 5.2, _stone)
+	_box(0, 8.34, -439.26, 10.6, 0.68, 0.55, BEAM)
+	_box(0, 8.74, -439.24, 11.5, 0.13, 0.65, GOLD)
+	_box(0, 9.55, -442, 18, 0.67, 7.8, _stone.darkened(0.25))
+	_box(0, 9.11, -438.05, 4.2, 1.42, 0.28, GOLD)
+	_box(0, 9.11, -437.88, 3.96, 1.18, 0.12, BEAM)
 	# 金匾“关”字，两侧云纹。
-	_box(0, 9.35, -287.8, 0.83, 0.11, 0.1, GOLD)
-	_box(0, 9.12, -287.8, 0.13, 0.4, 0.1, GOLD)
-	_box(0, 9.04, -287.8, 1.05, 0.11, 0.1, GOLD)
+	_box(0, 9.35, -437.8, 0.83, 0.11, 0.1, GOLD)
+	_box(0, 9.12, -437.8, 0.13, 0.4, 0.1, GOLD)
+	_box(0, 9.04, -437.8, 1.05, 0.11, 0.1, GOLD)
 	for side in [-1, 1]:
-		_box(side * 0.22, 9.49, -287.8, 0.16, 0.16, 0.1, GOLD)
+		_box(side * 0.22, 9.49, -437.8, 0.16, 0.16, 0.1, GOLD)
 		for j in 3:
-			_box(side * (0.12 + j * 0.14), 8.9 - j * 0.108, -287.8, 0.21, 0.13, 0.1, GOLD)
-		_box(side * 1.29, 9.12, -287.8, 1.06, 0.09, 0.1, GOLD)
-		_box(side * 1.55, 9.24, -287.8, 0.09, 0.24, 0.1, GOLD)
-		_box(side * 1.38, 9.36, -287.8, 0.42, 0.09, 0.1, GOLD)
-	_tower(0, 9.87, -292, 15.6, 7.8, 2 if _stage != 2 else 1)
+			_box(side * (0.12 + j * 0.14), 8.9 - j * 0.108, -437.8, 0.21, 0.13, 0.1, GOLD)
+		_box(side * 1.29, 9.12, -437.8, 1.06, 0.09, 0.1, GOLD)
+		_box(side * 1.55, 9.24, -437.8, 0.09, 0.24, 0.1, GOLD)
+		_box(side * 1.38, 9.36, -437.8, 0.42, 0.09, 0.1, GOLD)
+	_tower(0, 9.87, -442, 15.6, 7.8, 2 if _stage != 2 else 1)
 	# 两扇包铁木门、门钉和衔环，整组实例随破门一次隐藏。
 	if _stage == 0:
 		obstacles.append(DOOR)
-		_box(0, 4, -292.16, 10, 8, 0.84, BEAM, Batch.GATE)
+		_box(0, 4, -442.16, 10, 8, 0.84, BEAM, Batch.GATE)
 		for j in 16:
 			var x := -4.686 + j * 0.625
-			_box(x, 4, -291.75, 0.59, 7.96, 0.18, _tint(Color("9f3824")), Batch.GATE)
+			_box(x, 4, -441.75, 0.59, 7.96, 0.18, _tint(Color("9f3824")), Batch.GATE)
 			for y in [0.5, 2.3, 5.7, 7.5]:
-				_box(x, y, -291.5, 0.17, 0.17, 0.18, GOLD, Batch.GATE)
+				_box(x, y, -441.5, 0.17, 0.17, 0.18, GOLD, Batch.GATE)
 		for side in [-1, 1]:
-			_box(side * 0.14, 4, -291.6, 0.24, 8, 0.24, BEAM, Batch.GATE)
+			_box(side * 0.14, 4, -441.6, 0.24, 8, 0.24, BEAM, Batch.GATE)
 			for y in [0.5, 2.3, 5.7, 7.5]:
-				_box(side * 2.52, y, -291.63, 4.91, 0.35, 0.2, BEAM, Batch.GATE)
+				_box(side * 2.52, y, -441.63, 4.91, 0.35, 0.2, BEAM, Batch.GATE)
 			var x: float = side * 1.38
-			_box(x, 4.28, -291.59, 1.2, 1.18, 0.18, BEAM, Batch.GATE)
-			_box(x, 4.28, -291.5, 0.85, 0.84, 0.20, GOLD, Batch.GATE)
-			_box(x, 3.51, -291.46, 0.7, 0.14, 0.14, GOLD, Batch.GATE)
+			_box(x, 4.28, -441.59, 1.2, 1.18, 0.18, BEAM, Batch.GATE)
+			_box(x, 4.28, -441.5, 0.85, 0.84, 0.20, GOLD, Batch.GATE)
+			_box(x, 3.51, -441.46, 0.7, 0.14, 0.14, GOLD, Batch.GATE)
 			for k in [-1, 1]:
-				_box(x + k * 0.29, 3.79, -291.46, 0.14, 0.62, 0.14, GOLD, Batch.GATE)
+				_box(x + k * 0.29, 3.79, -441.46, 0.14, 0.62, 0.14, GOLD, Batch.GATE)
 
 
 func _tower(x: float, y: float, z: float, w: float, d: float, levels: int) -> void:
@@ -582,15 +582,15 @@ func _brazier(x: float, y: float, z: float, s: float, smoke: bool) -> void:
 
 func _surroundings()->void:
 	var rock:Color=[Color("665567"),Color("445273"),Color("496262"),Color("5d4057")][_stage]
-	_box(0,-14,-144,740,8,740,rock)
+	_box(0,-24,-210,900,8,900,rock)
 	for i in 152:
 		var a:=TAU*i/152
-		var x:=sin(a)*(239+9*sin(a*11))
-		var z:=-144-cos(a)*(242+12*cos(a*8))
+		var x:=sin(a)*(329+9*sin(a*11))
+		var z:=-210-cos(a)*(329+12*cos(a*8))
 		var h:=(25+15*sin(9*a)+8*cos(17*a))*_rand(0.65,1.28)
 		var c:=_tint(rock,0.25)
 		_box(x,h*0.5-6,z,20,h+12,20,c)
-		_box(x*0.93,h*0.27-5,(z+144)*0.93-144,16,h*0.54+10,16,c.darkened(0.11))
+		_box(x*0.93,h*0.27-5,(z+210)*0.93-210,16,h*0.54+10,16,c.darkened(0.11))
 		_box(x,h,z,12,4,13,SNOW if _stage==1 else c)
 	match _stage:
 		0:
@@ -598,25 +598,30 @@ func _surroundings()->void:
 			_watch(62,-154,2)
 			_watch(-25,-232,2)
 			_watch(-32,-100,1)
+			_watch(25,-335,2)
+			_watch(-35,-382,1)
 		1:
 			_watch(-28,-37,3)
 			_watch(35,-48,1)
 			_watch(-19,-183,2)
 			_watch(-65,-105,2)
+			_watch(34,-312,3)
 		2:
 			_watch(1,-51,1)
 			_watch(-9,-122,2)
 			_watch(2,-252,2)
-			_box(-13,0.28,-340,80,0.38,10,Color("507989"))
-			_box(-13,0.68,-338,5,0.52,9,WOOD)
-			_box(-13,5,-341,0.24,10,0.25,BEAM)
+			_watch(14,-360,2)
+			_box(-13,0.28,-490,80,0.38,10,Color("507989"))
+			_box(-13,0.68,-488,5,0.52,9,WOOD)
+			_box(-13,5,-491,0.24,10,0.25,BEAM)
 			for i in 7:
-				_box(-13,3.7+i*0.85,-341.2,5.2-i*0.42,0.86,0.3,Color("e5c88a"))
+				_box(-13,3.7+i*0.85,-491.2,5.2-i*0.42,0.86,0.3,Color("e5c88a"))
 		3:
 			_watch(-30,-60,2)
 			_watch(17,-40,1)
 			_watch(0,-118,3)
 			_watch(101,-170,2)
+			_watch(-94,-300,2)
 	for camp:Vector2 in _terrain.musters:
 		for side in [-1,1]:
 			var p:Vector3=_terrain.at(camp.x+side*5,camp.y+2)
@@ -667,9 +672,9 @@ func _tent(x: float, z: float, s: float, y := 0.0) -> void:
 
 func _cover() -> void:
 	# 排兵区只放脚踝高的细节。沿车辙留白，外围草丛成簇分布。
-	for i in 9700:
-		var x := _rand(-150,150)
-		var z := _rand(-332,36)
+	for i in 22000:
+		var x := _rand(-200,200)
+		var z := _rand(-482,36)
 		if _terrain.margin_at(x,z)<0.15:
 			continue
 		var batch:=Batch.DETAIL
@@ -686,5 +691,5 @@ func _cover() -> void:
 	var fleck:Color=[GOLD,SNOW,Color("ff741c"),Color("ffad4f")][_stage]
 	for i in (1000 if _stage == 1 else 490):
 		var size := _rand(0.042, 0.105)
-		_box(_rand(-145,145),_rand(0,18),_rand(-316,22), size, size * 0.6, size,
+		_box(_rand(-145,145),_rand(0,18),_rand(-465,22), size, size * 0.6, size,
 				fleck, Batch.WIND, Vector4(3, _rand(1.0, 3.5), _rand(0, TAU), 0))

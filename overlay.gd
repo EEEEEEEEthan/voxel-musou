@@ -286,12 +286,12 @@ func _battle_map()->void:
 	match b.stage:
 		0:
 			_map_label(shift+Vector2(-19,-18)*zoom,"西坡烽台",-1)
-			_map_label(shift+Vector2(0,-292)*zoom,"汜水关",1)
+			_map_label(shift+Vector2(0,-442)*zoom,"汜水关",1)
 			_map_label(shift+Vector2(land.road_x(b.campaign.ram_z),b.campaign.ram_z)*zoom,"冲车",1)
 		1:
 			_map_label(shift+Vector2(-86,-94)*zoom,"西营号旗" if b.campaign.beacon<b.campaign.WING_POWER else "西营已破",-1)
 			_map_label(shift+Vector2(19,-19)*zoom,"东岭战鼓" if b.campaign.drum<b.campaign.WING_POWER else "东岭已破",1)
-			_map_label(shift+Vector2(0,-211)*zoom,"雪谷",1)
+			_map_label(shift+Vector2(0,-361)*zoom,"雪谷",1)
 		2:
 			for i in land.PASSES.size():
 				_map_label(shift+land.PASSES[i]*zoom,b.campaign.STATIONS[[0,1,3,4,5][i]],1 if i%2 else -1)
@@ -559,7 +559,12 @@ func _hud():
 	if b.campaign.boss_active and b.boss.hp > 0:
 		mid(("单 挑" if b.campaign.duel else "敌 将")+"   /   "+b.campaign.boss_name,640,59,19,WHITE,5)
 		bar(460,69,360,13,b.boss.hp/b.enemy_hp,Color("ed4739"))
-	if mode==1 and b.campaign.rock_time>=0 and b.campaign.rock_time<b.campaign.ROCK_DELAY:
+	if b.incoming_riders:
+		var attack:Vector3=b.incoming_riders.center-b.player
+		var side:float=game.camera.basis.x.dot(attack.normalized())
+		var direction:="左侧" if side<-0.4 else ("右侧" if side>0.4 else ("背后" if game.camera.basis.z.dot(attack)>0 else "前方"))
+		mid(direction+"骑兵冲阵 · 闪出红线",size.x*0.5,size.y*0.21,22,GOLD,4)
+	elif mode==1 and b.campaign.rock_time>=0 and b.campaign.rock_time<b.campaign.ROCK_DELAY:
 		mid("东岭滚石 · 让开红线",640,154,22,GOLD,4)
 	elif mode==0 and b.campaign.volley>0:
 		mid("崖上齐射 · 离开红圈",640,154,22,GOLD,4)

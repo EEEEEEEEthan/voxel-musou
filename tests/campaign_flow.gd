@@ -113,7 +113,7 @@ func _check_route(b,c,field)->void:
 	for gate:AABB in c.terrain.doors:
 		assert(not c.terrain.blocked(gate.get_center()),"开门后不得残留碰撞")
 	match b.stage:
-		0:assert(b.gate<=0 and attacks==c.ram_hits and not seen.is_empty())
+		0:assert(b.gate<=0 and attacks==c.ram_hits and seen==["胡轸","李肃","华雄"])
 		1:assert(was_duel and attacks>0)
 		2:assert(seen==c.COLUMN)
 		3:assert(returning==c.RAIDS.size() and attacks>0 and not seen.is_empty())
