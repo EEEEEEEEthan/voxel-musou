@@ -1,0 +1,4 @@
+DroidSansFallback.ttf
+来源：Android Droid 字体族（Google）
+许可：Apache License 2.0
+用途：Web 导出无系统中文字体时的界面回退

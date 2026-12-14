@@ -31,6 +31,17 @@ var _benefits:Array[String]
 var _costs:Array[String]
 var _tips:Array[String]
 func _ready()->void:
+	if OS.has_feature("web"):
+		var cjk:Font=load("res://fonts/DroidSansFallback.ttf")
+		var face:=SystemFont.new()
+		var strong:=SystemFont.new()
+		for f in [face,strong]:
+			f.font_names=PackedStringArray(["sans-serif"])
+			if cjk:
+				f.fallbacks=[cjk]
+		strong.font_weight=850
+		regular=face
+		bold=strong
 	if OS.has_feature("editor"):
 		var image:=Image.new()
 		image.load_svg_from_string(FileAccess.get_file_as_string(crest_sheet))

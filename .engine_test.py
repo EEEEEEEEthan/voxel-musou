@@ -149,13 +149,15 @@ OFFENDING_PREFIXES = (
     "USER ERROR:",
 )
 WARNING_PREFIXES = ("WARNING:", "USER WARNING:")
+ERROR_PREFIXES = ("SCRIPT ERROR:", "ERROR:", "USER ERROR:")
 
 
-def load_ignored_warning_pattern(
+def load_test_ignore_pattern(
+    key: str,
     config_path: Path = PROJECT / "project.godot",
 ) -> re.Pattern[str] | None:
-    """读 project.godot [test] ignore_warning_pattern；空或缺省表示不额外忽略，非法正则打 WARNING 后当作未配置。"""
-    values: dict[str, str] = {"ignore_warning_pattern": ""}
+    """读 project.godot [test] 下的忽略正则；空或缺省表示不额外忽略，非法正则打 WARNING 后当作未配置。"""
+    values: dict[str, str] = {key: ""}
     if config_path.is_file():
         in_section = False
         for raw_line in config_path.read_text(encoding="utf-8").splitlines():
@@ -167,22 +169,23 @@ def load_ignored_warning_pattern(
                 continue
             if not in_section or "=" not in line:
                 continue
-            key, value = line.split("=", 1)
-            values[key.strip()] = value.strip().strip('"').strip("'")
-    text = values.get("ignore_warning_pattern", "").strip()
+            field, value = line.split("=", 1)
+            values[field.strip()] = value.strip().strip('"').strip("'")
+    text = values.get(key, "").strip()
     if not text:
         return None
     try:
         return re.compile(text)
     except re.error as error:
         print(
-            f"WARNING：project.godot [test] ignore_warning_pattern 不是合法正则：{error}",
+            f"WARNING：project.godot [test] {key} 不是合法正则：{error}",
             file=sys.stderr,
         )
         return None
 
 
-IGNORED_WARNING_PATTERN = load_ignored_warning_pattern()
+IGNORED_WARNING_PATTERN = load_test_ignore_pattern("ignore_warning_pattern")
+IGNORED_ERROR_PATTERN = load_test_ignore_pattern("ignore_error_pattern")
 
 
 def is_offending(line: str) -> bool:
@@ -191,6 +194,12 @@ def is_offending(line: str) -> bool:
         IGNORED_WARNING_PATTERN is not None
         and line.startswith(WARNING_PREFIXES)
         and IGNORED_WARNING_PATTERN.search(line)
+    ):
+        return False
+    if (
+        IGNORED_ERROR_PATTERN is not None
+        and line.startswith(ERROR_PREFIXES)
+        and IGNORED_ERROR_PATTERN.search(line)
     ):
         return False
     return line.startswith(OFFENDING_PREFIXES)

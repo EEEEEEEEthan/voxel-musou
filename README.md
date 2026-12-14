@@ -80,3 +80,14 @@ ffmpeg -i /tmp/recording_demo.avi -c:v libx264 -crf 17 -pix_fmt yuv420p -c:a aac
 `replay 0` 至 `replay 3` 对应四战；虎牢关默认东路，可加 `west` 走西路。仅自动发送菜单及战斗输入，由游戏运行同一套规则、镜头和音频；同时在 `user://` 保存战役、构筑、实战和结算截图。影片固定帧率离线写出，不代表运行设备的实时帧率。专项测试见 `tests/`，可用 `python3 .engine_test.py --ci` 运行。
 
 士兵按兵种、近远景和受击闪白用 `MultiMesh` 分批绘制，远景 AI 分帧推进，近景按网格分散。角色、场景、旗帜、光雾与音乐全部由本地脚本和着色器生成。`music/` 内置原创离线合成音轨；运行时按交锋、无双和单挑叠加，胜负各有收尾。无独显时可选「流畅」减少远景细节、近模距离与接触阴影。
+
+## Web / Cloudflare Pages
+单线程 Web 导出（兼容渲染器）。先出包再部署；脚本会把 `.wasm` / `.pck` gzip 压到 Pages 单文件 25MiB 限制内，并注入浏览器侧解压。Web 端用 `SystemFont(sans-serif)` + 内嵌 `fonts/DroidSansFallback.ttf`（Apache-2.0）显示中文。
+
+```sh
+python3 scripts/export_web.py
+python3 -m http.server 8080 --directory .export/web   # 本地试
+npx wrangler pages deploy .export/web --project-name voxel-musou
+```
+
+产物在 `.export/web/`（已 gitignore）。预设名 `Web Cloudflare`。需本机已登录 Cloudflare（`wrangler login`）或配置 API Token。

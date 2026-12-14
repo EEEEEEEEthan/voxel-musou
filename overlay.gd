@@ -14,8 +14,8 @@ const HEADINGS = {"stage":"选择战役", "hero":"选择武将", "pause":"暂 �
 const SUB = {"stage":"CAMPAIGNS", "hero":"GENERALS", "pause":"PAUSED", "settings":"OPTIONS",
 	"bindings":"CONTROLS","win":"VICTORY","lose":"DEFEAT"}
 const CAMPAIGNS=preload("res://campaigns.png")
-var font := SystemFont.new()
-var bold := SystemFont.new()
+var font: Font = SystemFont.new()
+var bold: Font = SystemFont.new()
 var game
 var fade := GradientTexture2D.new()
 var transition: ImageTexture
@@ -36,14 +36,29 @@ func dissolve():
 func _ready():
 	size = Vector2(1280,720)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for f in [font,bold]:
-		f.font_names = PackedStringArray(["Noto Sans CJK SC","Microsoft YaHei","PingFang SC","WenQuanYi Micro Hei","Droid Sans Fallback","sans-serif"])
-	bold.font_weight = 850
+	_bind_fonts()
 	fade.width = 512
 	fade.height = 4
 	fade.gradient = Gradient.new()
 	fade.gradient.offsets = PackedFloat32Array([0.0,0.52,1.0])
 	fade.gradient.colors = PackedColorArray([Color(INK,0.99),Color(INK,0.87),Color(INK,0)])
+
+func _bind_fonts() -> void:
+	if OS.has_feature("web"):
+		var cjk: Font = load("res://fonts/DroidSansFallback.ttf")
+		var face := SystemFont.new()
+		var strong := SystemFont.new()
+		for f in [face,strong]:
+			f.font_names = PackedStringArray(["sans-serif"])
+			if cjk:
+				f.fallbacks = [cjk]
+		strong.font_weight = 850
+		font = face
+		bold = strong
+		return
+	for f in [font,bold]:
+		f.font_names = PackedStringArray(["Noto Sans CJK SC","Microsoft YaHei","PingFang SC","WenQuanYi Micro Hei","Droid Sans Fallback","sans-serif"])
+	bold.font_weight = 850
 
 func text(s: String, x: float, y: float, px := 20, c := WHITE, strong := false, stroke := 0):
 	var f := bold if strong else font

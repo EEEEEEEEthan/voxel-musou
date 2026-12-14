@@ -1,0 +1,4 @@
+# Cloudflare Pages：先 python3 scripts/export_web.py，再部署 .export/web
+name = "voxel-musou"
+compatibility_date = "2025-12-01"
+pages_build_output_dir = ".export/web"

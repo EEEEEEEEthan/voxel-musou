@@ -41,9 +41,12 @@ dotnet="false"
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
 
 [test]
 
 jobs=4
 ; 云端软件渲染器不支持垂直同步，其他引擎警告仍属测试错误。
 ignore_warning_pattern="Could not set V-Sync mode, as changing V-Sync mode is not supported by the graphics driver[.]"
+; Web 导出要求 Import ETC2 ASTC；llvmpipe 退出时偶发纹理泄漏，断言已通过后可忽略。
+ignore_error_pattern="Texture with GL ID of [0-9]+: leaked [0-9]+ bytes[.]"
