@@ -1,0 +1,194 @@
+[gd_scene format=3 uid="uid://bk4w8n2p6x10q"]
+
+[ext_resource type="Script" uid="uid://caqmprl4o0fu7" path="pull_requests_panel.gd" id="1_panel"]
+[ext_resource type="Texture2D" uid="uid://bve4bpxtbythw" path="icons.svg" id="2_icons"]
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_refresh"]
+atlas = ExtResource("2_icons")
+region = Rect2(32, 0, 16, 16)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_master"]
+atlas = ExtResource("2_icons")
+region = Rect2(64, 0, 16, 16)
+
+[node name="PullRequestsPanel" type="VBoxContainer" unique_id=142857369]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/separation = 6
+script = ExtResource("1_panel")
+
+[node name="Toolbar" type="HBoxContainer" parent="." unique_id=391847265]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+
+[node name="RefreshButton" type="Button" parent="Toolbar" unique_id=482736519]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(28, 28)
+layout_mode = 2
+tooltip_text = "重新拉取打开的 Pull Request 列表"
+
+[node name="RefreshIcon" type="TextureRect" parent="Toolbar/RefreshButton" unique_id=482736520]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(16, 16)
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -8.0
+offset_top = -8.0
+offset_right = 8.0
+offset_bottom = 8.0
+grow_horizontal = 2
+grow_vertical = 2
+pivot_offset = Vector2(8, 8)
+mouse_filter = 2
+texture = SubResource("AtlasTexture_refresh")
+stretch_mode = 5
+
+[node name="DefaultBranchButton" type="Button" parent="Toolbar" unique_id=482736521]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(28, 28)
+layout_mode = 2
+tooltip_text = "切换到仓库默认分支（解析到后显示真实分支名）"
+icon = SubResource("AtlasTexture_master")
+
+[node name="BranchOptionButton" type="OptionButton" parent="Toolbar" unique_id=218394756]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "切换到本地或远程分支（会丢弃未提交改动）"
+text_overrun_behavior = 3
+fit_to_longest_item = false
+search_bar_enabled = true
+search_bar_min_item_count = 8
+
+[node name="SettingsButton" type="Button" parent="Toolbar" unique_id=482736522]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(28, 28)
+layout_mode = 2
+tooltip_text = "provider / host / 项目路径 / 默认分支 / token 设置"
+
+[node name="Scroll" type="ScrollContainer" parent="." unique_id=684019372]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="ListContainer" type="VBoxContainer" parent="Scroll" unique_id=795120483]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/separation = 2
+
+[node name="EmptyLabel" type="Label" parent="Scroll/ListContainer" unique_id=806231594]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+text = "暂无打开的 Pull Request"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="ConfirmDialog" type="ConfirmationDialog" parent="." unique_id=917342605]
+unique_name_in_owner = true
+title = "确认切换分支"
+size = Vector2i(420, 100)
+min_size = Vector2i(420, 0)
+ok_button_text = "丢弃并切换"
+dialog_autowrap = true
+cancel_button_text = "取消"
+
+[node name="SettingsWindow" type="Window" parent="." unique_id=917342606]
+unique_name_in_owner = true
+visible = false
+title = "Pull Requests 设置"
+size = Vector2i(640, 620)
+min_size = Vector2i(380, 320)
+exclusive = true
+wrap_controls = true
+
+[node name="Margin" type="MarginContainer" parent="SettingsWindow" unique_id=917342607]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 10
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 10
+theme_override_constants/margin_bottom = 10
+
+[node name="Content" type="VBoxContainer" parent="SettingsWindow/Margin" unique_id=917342608]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Fields" type="GridContainer" parent="SettingsWindow/Margin/Content" unique_id=917342625]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/h_separation = 8
+theme_override_constants/v_separation = 6
+columns = 2
+
+[node name="ProviderLabel" type="Label" parent="SettingsWindow/Margin/Content/Fields" unique_id=917342609]
+custom_minimum_size = Vector2(80, 0)
+layout_mode = 2
+size_flags_vertical = 4
+text = "Provider"
+autowrap_mode = 0
+
+[node name="ProviderOption" type="OptionButton" parent="SettingsWindow/Margin/Content/Fields" unique_id=917342610]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(140, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+clip_text = false
+selected = 0
+item_count = 2
+popup/item_0/text = "github"
+popup/item_0/id = 0
+popup/item_1/text = "gitlab"
+popup/item_1/id = 1
+
+[node name="TokenLabelRow" type="MarginContainer" parent="SettingsWindow/Margin/Content/Fields" unique_id=917342635]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_constants/margin_left = 8
+theme_override_constants/margin_top = 0
+theme_override_constants/margin_right = 0
+theme_override_constants/margin_bottom = 0
+
+[node name="TokenLabelButton" type="LinkButton" parent="SettingsWindow/Margin/Content/Fields/TokenLabelRow" unique_id=917342634]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 0
+size_flags_vertical = 4
+tooltip_text = "打开当前 provider 的 token 创建页"
+text = "Token"
+underline = 1
+
+[node name="TokenInput" type="LineEdit" parent="SettingsWindow/Margin/Content/Fields" unique_id=917342618]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "留空则读环境变量"
+secret = true
+caret_blink = true
+
+[connection signal="pressed" from="Toolbar/RefreshButton" to="." method="_refresh_prs"]
+[connection signal="pressed" from="Toolbar/DefaultBranchButton" to="." method="checkout_default_branch"]
+[connection signal="pressed" from="Toolbar/SettingsButton" to="." method="_on_settings_pressed"]
+[connection signal="item_selected" from="Toolbar/BranchOptionButton" to="." method="_on_branch_item_selected"]
+[connection signal="item_selected" from="SettingsWindow/Margin/Content/Fields/ProviderOption" to="." method="_on_provider_selected"]
+[connection signal="text_changed" from="SettingsWindow/Margin/Content/Fields/TokenInput" to="." method="_on_token_text_changed"]
+[connection signal="focus_exited" from="SettingsWindow/Margin/Content/Fields/TokenInput" to="." method="_on_token_focus_exited"]
+[connection signal="close_requested" from="SettingsWindow" to="." method="_on_settings_close_requested"]
