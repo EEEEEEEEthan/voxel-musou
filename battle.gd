@@ -478,6 +478,9 @@ func _cinematic(event: String, subject: Vector3, seconds: float, rate: float):
 	_slow = seconds
 	_slow_scale = rate
 
+func aura_color()->Color:
+	return [Color("ffca64"),Color("5fffd4"),Color("ff8642"),Color("70d9ff")][hero]
+
 func _wound(attacker:Unit,damage:float)->void:
 	if damage<=0:
 		return

@@ -22,6 +22,9 @@ var _rng := RandomNumberGenerator.new()
 var _ground: Image
 var _shade: Image
 var _wind: ShaderMaterial
+var _light_quad:MeshInstance3D
+var _light_pass:ShaderMaterial
+var _sun_direction:Vector3
 var _sun:DirectionalLight3D
 var _root: Node3D
 var _stage: int
@@ -73,6 +76,7 @@ func tick(t:float,_delta:float,b=null)->void:
 		_wind.set_shader_parameter("clock", t)
 	if b!=null:
 		_objectives.sync(b,t)
+		_update_light(b)
 		var opened:int=b.campaign.terrain.opened
 		if _terrain.opened!=opened:
 			_terrain.opened=opened
@@ -86,8 +90,26 @@ func tick(t:float,_delta:float,b=null)->void:
 				_meshes[Batch.GATE].visible=opened==0
 
 
+func _update_light(b)->void:
+	_light_quad.visible=_sun.shadow_enabled or b.burst_time>0
+	if not _light_quad.visible:
+		return
+	var camera:=get_viewport().get_camera_3d()
+	if not camera:
+		return
+	var uv:=Vector2(-5,-5)
+	if -camera.global_basis.z.dot(_sun_direction)>0.2:
+		uv=camera.unproject_position(camera.global_position+_sun_direction*100)/get_viewport().get_visible_rect().size
+	_light_pass.set_shader_parameter("sun_uv",uv)
+	var t:float=b.burst_time
+	var energy:=smoothstep(0,0.14,t)*(1.0-smoothstep(b.FREEZE+0.5,b.FREEZE+1.2,t))
+	_light_pass.set_shader_parameter("burst",energy)
+	_light_pass.set_shader_parameter("surge",t)
+	_light_pass.set_shader_parameter("aura",b.aura_color())
+
 func quality(high: bool) -> void:
 	_sun.shadow_enabled=high
+	_light_pass.set_shader_parameter("detailed",high)
 	if not _meshes.is_empty():
 		_meshes[Batch.DETAIL].visible = high
 		_meshes[Batch.HALO].visible = high
@@ -113,7 +135,21 @@ func _lighting(high_shadows:bool)->void:
 	sky_mat.set_shader_parameter("horizon", horizon)
 	sky_mat.set_shader_parameter("cloud_color",[Color("a64949"),Color("495c94"),Color("faf4d0"),Color("aa4556")][_stage])
 	sky_mat.set_shader_parameter("glow",[Color("ffb345"),Color("caefff"),Color("ffda77"),Color("ffc15f")][_stage])
-	sky_mat.set_shader_parameter("sun_dir", sun_dir.normalized())
+	_sun_direction=sun_dir.normalized()
+	sky_mat.set_shader_parameter("sun_dir",_sun_direction)
+	_light_pass=ShaderMaterial.new()
+	_light_pass.shader=preload("res://battle_light.gdshader")
+	_light_pass.set_shader_parameter("sunlight",Color("cfeaff") if _stage==1 else Color("ffcb77"))
+	_light_pass.render_priority=-90
+	var quad:=MeshInstance3D.new()
+	_light_quad=quad
+	quad.mesh=QuadMesh.new()
+	quad.mesh.size=Vector2(2,2)
+	quad.material_override=_light_pass
+	quad.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	quad.extra_cull_margin=2048
+	quad.ignore_occlusion_culling=true
+	_root.add_child(quad)
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = Sky.new()

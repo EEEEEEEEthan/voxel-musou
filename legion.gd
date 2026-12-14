@@ -29,6 +29,7 @@ var enemy: Node3D
 var shards := []
 var waves := []
 var high := true
+var _flare:OmniLight3D
 var sim: Battle
 var running := 0.0
 var visible_soldiers := 0
@@ -84,6 +85,11 @@ func _batch(mesh: Mesh, capacity: int, colors := false) -> MultiMesh:
 
 func build(b: Battle):
 	sim = b
+	_flare=OmniLight3D.new()
+	_flare.light_color=b.aura_color()
+	_flare.omni_attenuation=0.65
+	_flare.visible=false
+	add_child(_flare)
 	for j in 2:
 		for i in 5:
 			models.append(_batch(Actors.troop(i, j == 1),Battle.UNIT_CAP))
@@ -203,7 +209,7 @@ func burst(mode: String, at: Vector3, dir: Vector3, radius: float):
 	if mode=="blood":
 		_spray(at,dir,radius)
 		return
-	var color := [SUN, JADE, Color("ff8642"), Color("70d9ff")][sim.hero] as Color
+	var color:=sim.aura_color()
 	if mode == "triumph":
 		color = SUN
 	if mode in ["spark", "slam"]:
@@ -232,6 +238,13 @@ func _actor_shadow(p: Vector3, i: int, size: float):
 
 func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time := 0.0):
 	var b := sim
+	var charge:=smoothstep(0,0.4,b.burst_time)*(1.0-smoothstep(b.FREEZE+0.4,b.FREEZE+1.3,b.burst_time))
+	_flare.visible=high and not menu and (charge>0 or b.strike>0)
+	if _flare.visible:
+		var spread:=smoothstep(b.FREEZE,b.FREEZE+0.5,b.burst_time)
+		_flare.position=b.player+Vector3.UP*(1.45+b.air_height)+b.face*(1.2-spread)
+		_flare.omni_range=3.8+spread*12
+		_flare.light_energy=0.55*b.strike+charge*(0.38+spread*1.3)
 	if not menu and b.result == "":
 		dt *= b.time_scale
 		_feet += dt
@@ -461,7 +474,7 @@ func _standards(t:float,camera:Camera3D)->void:
 			standards.set_instance_color(n,SUN if j==1 else tint)
 			n+=1
 	standards.visible_instance_count=n
-func _strip(at: Vector3, radius: float, width: float, color: Color, angle := 0.0, arc := TAU, tilt := 0.0):
+func _strip(at: Vector3, radius: float, width: float, color: Color, angle := 0.0, arc := TAU, tilt := 0.0, feather:=false):
 	var steps := 50 if radius > 4 else 24
 	var prev: Vector3
 	var inner: Vector3
@@ -474,10 +487,18 @@ func _strip(at: Vector3, radius: float, width: float, color: Color, angle := 0.0
 		if i:
 			streak.surface_set_color(color)
 			streak.surface_add_vertex(prev)
+			if feather:
+				streak.surface_set_color(Color(color,0))
 			streak.surface_add_vertex(inner)
+			if feather:
+				streak.surface_set_color(color)
 			streak.surface_add_vertex(p)
+			if feather:
+				streak.surface_set_color(Color(color,0))
 			streak.surface_add_vertex(inner)
 			streak.surface_add_vertex(q)
+			if feather:
+				streak.surface_set_color(color)
 			streak.surface_add_vertex(p)
 		prev = p
 		inner = q
@@ -498,6 +519,24 @@ func _contact_shadow(center: Vector3, radius: Vector2, strength: float):
 			streak.surface_add_vertex(prev)
 			streak.surface_add_vertex(p)
 		prev = p
+
+# Tapered ribbons spiral up from the ground along the expanding front.
+func _vortex(center:Vector3,r:float,k:float,tint:Color)->void:
+	for arm in 6:
+		var last:Vector3
+		var edge:Vector3
+		for j in 19:
+			var t:=j/18.0
+			var a:=arm*TAU/6+k*3.6+t*1.35
+			var p:=center+Vector3(sin(a),0,cos(a))*r*(0.96-0.24*t)
+			p.y=sim.campaign.terrain.height(p)+0.15+t*t*(2.8+1.4*sin(arm*7.0))+k*2
+			var q:=p+Vector3.UP*sin(PI*t)*0.85
+			if j>0:
+				for v in [last,p,edge,edge,p,q]:
+					streak.surface_set_color(Color(tint,0.02) if v==edge or v==q else Color(tint,0.82*(1-k)))
+					streak.surface_add_vertex(v)
+			last=p
+			edge=q
 
 func _draw_fx(dt: float, menu: bool):
 	_draw_blood(dt)
@@ -578,6 +617,12 @@ func _draw_fx(dt: float, menu: bool):
 		_strip(p, r,0.55,Color(w[4],1-k),angle,arc,0.36)
 		_strip(p, r+0.06,0.09,Color(PALE,1-k),angle,arc,0.36)
 		if w[0] == "musou":
+			if high:
+				_vortex(p,r,k,w[4])
+				var glow:=Color(w[4],0.56*(1-k))
+				_strip(p,r,minf(r,2.8),glow,angle,TAU,0.36,true)
+				_strip(p,r,-0.95,glow,angle,TAU,0.36,true)
+				_strip(p,r,0.14,Color("fffde8",1-k),angle,TAU,0.36)
 			_strip(p + Vector3.UP*k*2,r*0.7,0.36,Color(SUN,1-k),0,TAU,0.78)
 			_strip(p - Vector3.UP*0.4,r*0.92,0.23,Color(PALE,1-k),0,TAU,0.96)
 	streak.surface_end()
