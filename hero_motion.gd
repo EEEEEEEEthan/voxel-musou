@@ -68,7 +68,15 @@ const CLOUD:=[
 	[Vector3(121,57,-19),Vector3(-21,-9,6),Vector3(-23,7,19),Vector3(41,61,86),Vector3(-8,12,33),Vector3(-0.32,0.34,-1)],
 	[Vector3(84,54,-36),Vector3(-31,-13,16),Vector3(-26,28,-14),Vector3(41,49,96),Vector3(-10,11,56),Vector3(-0.26,1.01,-2)]
 ]
-const SCORES:=[WINGS,MOON,THUNDER,MOON,CLOUD]
+# 横扫、追风突、震营、回马连斩的去势和回势。
+const WARLORD:=[
+	[Vector3(-69,46,139),Vector3(8,-16,-6),Vector3(-20,6,21),Vector3(119,47,7),Vector3(12,2,23),Vector3(-0.46,0,0)],
+	[Vector3(82,21,-6),Vector3(12,-32,-19),Vector3(16,-9,-14),Vector3(34,21,41),Vector3(41,4,12),Vector3(0.49,0.09,0)],
+	[Vector3(-41,51,99),Vector3(23,-37,-21),Vector3(-14,4,17),Vector3(103,48,61),Vector3(81,-5,-19),Vector3(-0.45,0.58,0)],
+	[Vector3(-76,58,125),Vector3(-9,-18,8),Vector3(14,-12,-21),Vector3(113,49,12),Vector3(-13,7,47),Vector3(0.36,0.12,0)],
+	[Vector3(125,38,-64),Vector3(8,-23,-12),Vector3(-21,7,19),Vector3(12,38,107),Vector3(47,4,-10),Vector3(-0.41,0,-1)]
+]
+const SCORES:=[WINGS,MOON,THUNDER,WARLORD,CLOUD]
 class Frame:
 	var body:Transform3D
 	var head:Vector3
@@ -160,8 +168,8 @@ func _bind_motion()->void:
 func _track(keys:Vector3,u:float)->float:
 	return lerpf(keys.x,keys.z,u)+4.0*u*(1.0-u)*(keys.y-(keys.x+keys.z)*0.5)
 func _slot(action:String,combo:int)->int:
-	if _kind==ENEMY and action=="heavy":
-		return 4
+	if _kind==ENEMY:
+		return clampi(combo-1,0,4) if action in ["light","heavy"] else -1
 	match action:
 		"light":return clampi(combo-1,0,3)
 		"heavy":return 4+clampi(combo,0,4)
@@ -176,6 +184,19 @@ func travel(delta:Vector3)->void:
 	_distance=fposmod(_distance+horizontal.length()/_size,CYCLE)
 	_direction=basis.inverse()*horizontal.normalized()
 func _sample(t:float,run:float,action:String,p:float,slot:int)->Frame:
+	# 连斩的第二段从上一段的命中姿态衔接。
+	if _kind==ENEMY and slot==4 and p<0.21:
+		var previous:=_sample(t,run,action,0.4+p,3)
+		var next:=_sample(t,run,action,0.21,4)
+		var blend:=smoothstep(0.05,0.21,p)
+		previous.body=previous.body.interpolate_with(next.body,blend)
+		previous.right=previous.right.interpolate_with(next.right,blend)
+		previous.head=previous.head.lerp(next.head,blend)
+		previous.step=lerpf(previous.step,next.step,blend)
+		previous.knee=lerpf(previous.knee,next.knee,blend)
+		previous.wide=lerpf(previous.wide,next.wide,blend)
+		previous.air=lerpf(previous.air,next.air,blend)
+		return previous
 	var f:=Frame.new()
 	var score:Array=SCORES[_kind][maxi(0,slot)]
 	var foot:Vector3=score[STEP] if slot>=0 else Vector3.ZERO
@@ -216,11 +237,17 @@ func _sample(t:float,run:float,action:String,p:float,slot:int)->Frame:
 		yaw=lerpf(yaw,deg_to_rad(_track(score[YAW],torso)),weight)
 		lean=lerpf(lean,deg_to_rad(_track(score[BOW],torso)),weight)
 		bank=lerpf(bank,deg_to_rad(_track(score[BANK],torso)),weight)
-		var drop:=_kind==ZHANG and slot in [3,8,11]
+		var drop:=(_kind==ZHANG and slot in [3,8,11]) or (_kind==ENEMY and slot==2)
 		var spring:=sin(PI*smoothstep(0.031,0.44,p)) if drop else sin(PI*smoothstep(0.13,0.69,p))
 		f.air=foot.y*spring
 		f.step=foot.x*weight*footwork
-		f.wide=weight*(0.07+absf(foot.x)*0.18)
+		# 沉胯蓄势，跨步带动腰肩，亮相后回收。
+		var sink:=smoothstep(0.0,start,p)*(1.0-smoothstep(start,0.4,p))
+		var stance:=weight*smoothstep(0.16,0.4,p)
+		center.y-=0.085*sink+0.04*stance
+		center.x-=0.09*signf(foot.x)*sink
+		yaw-=signf(score[YAW].z-score[YAW].x)*0.21*sink
+		f.wide=weight*(0.09+absf(foot.x)*0.24)+0.057*stance
 		f.knee=signf(foot.x)*(0.224*sin(PI*smoothstep(0.025,0.36,p))-minf(0.29,f.air*0.91))
 		var heavy:=slot>=4 and slot<=8
 		var dip:=0.154 if heavy or _kind==ZHANG else 0.112
@@ -460,7 +487,7 @@ func pose(t:float,run:float,action:String,progress:float,combo:int)->void:
 			_copies[i].transform=_parts_to_echo[i].transform
 		_ghost.position.z=(1.01 if dodge else 0.452)*sin(PI*p)
 	_apply(_sample(t,run,action,p,slot))
-	if slot<0 or _kind==ENEMY:
+	if slot<0:
 		return
 	# 按动画进度回采，命中停顿和低帧率不依赖上一帧缓存。
 	var start:=0.091 if special or action=="parry" else 0.21

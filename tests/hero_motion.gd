@@ -63,8 +63,15 @@ func _ready()->void:
 			assert(support.is_equal_approx(planted),"支撑脚必须留在落地点")
 		assert((actor._boots[1].global_position-lifted).dot(direction)>0,"抬脚向移动方向迈出")
 	actor.build(3)
-	actor.pose(0,0,"heavy",0.4,1)
-	assert(actor._trail.get_surface_count()==0)
+	var bosses:Array[Transform3D]=[]
+	for combo in range(1,6):
+		actor.pose(0,0,"light",0.4,combo)
+		assert(actor._trail.get_surface_count()>0)
+		for previous in bosses:
+			assert(not previous.is_equal_approx(actor._body.transform))
+		bosses.append(actor._body.transform)
+		actor.pose(0,0,"light",1,combo)
+		assert(actor._trail.get_surface_count()==0)
 	actor.free()
 	await get_tree().process_frame
 	get_tree().current_scene.quit_game()

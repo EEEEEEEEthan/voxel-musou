@@ -37,6 +37,10 @@ const VOLLEY_RADIUS:=5.8
 const ORDER_INTERVAL:=0.32
 const CONTACT_STEP:=1.0/30
 const CONTACT_RANGE:=2.2
+const DRAW_DISTANCE:=3.5
+const SHEATHE_DISTANCE:=4.4
+const RECOVERY:=0.48
+const BOSS_RECOVERY:=0.68
 const Land=preload("res://terrain.gd")
 const GRID_WIDTH:=int(Land.WIDTH/CONTACT_RANGE)+4
 const AROUND:=[-GRID_WIDTH-1,-GRID_WIDTH,-GRID_WIDTH+1,-1,0,1,GRID_WIDTH-1,GRID_WIDTH,GRID_WIDTH+1]
@@ -82,11 +86,13 @@ class Squad:
 		var row:=floori(float(offset)/columns)
 		var rows:=ceili(float(total)/columns)
 		var width:=mini(columns,total-row*columns)
-		return side*(offset%columns-(width-1)*0.5)*1.36+direction*((rows-1)*0.5-row)*1.4
+		return side*(offset%columns-(width-1)*0.5)*(1.42 if narrow else 1.78)+direction*((rows-1)*0.5-row)*1.82
 class Unit:
 	var elite:=false
 	var next:=-1
 	var local_foe:=-1
+	var melee:=false
+	var visual_yaw:=INF
 	var closest:=INF
 	var push:=Vector3.ZERO
 	var body:=0.0
@@ -122,12 +128,12 @@ class Unit:
 			elite=true
 			hp*=3.4
 	func title()->String:
-		return ("伍长 · " if elite else "")+TECHNIQUES[kind][style]
+		return ("伍长 · " if elite else "")+TECHNIQUES[0 if melee else kind][style]
 
 	func range_of_attack() -> float:
 		if kind == 5:
 			return [5.4, 10.5, 7.1, 5.1][style]
-		return REACH[kind] + (1.4 if style else 0.5)
+		return REACH[0 if melee else kind] + (1.4 if style else 0.5)
 
 	func _init(k: int, p: Vector3, delay: float):
 		kind = k
@@ -138,7 +144,7 @@ class Unit:
 
 	func snapshot() -> Array:
 		return [pos, face, hp, wait, wind, dash, stun, recoil, moving, target, fall,
-			style,telegraph,recovery,flash,sequence,launch,aim,followup,kind,elite]
+			style,telegraph,recovery,flash,sequence,launch,aim,followup,kind,elite,melee]
 
 	func restore(row: Array):
 		next_route=0
@@ -163,6 +169,7 @@ class Unit:
 		followup = row[18]
 		kind = row[19]
 		elite=row.size()>20 and row[20]
+		melee=row.size()>21 and row[21]
 
 var units:Array[Unit]=[]
 var squads:Array[Squad]=[]
@@ -445,6 +452,8 @@ func attack_parry(attacker: Unit):
 		_damage(attacker, 125, face * 12, true)
 
 func _attack():
+	if _next_beat==0:
+		sound.emit("voice"+str(hero))
 	var special := action == "musou"
 	var heavy := action in ["heavy","counter"]
 	var last := _next_beat+1 == move_set.beats
@@ -636,7 +645,7 @@ func _formation_target(u:Unit,contact:Squad)->int:
 	return choice
 func _windup(u: Unit, i: int, aim: Vector3):
 	u.style = (u.sequence+i) % 2
-	u.telegraph = TELL[u.kind] + (0.12 if u.style else 0)
+	u.telegraph = TELL[0 if u.melee else u.kind]+0.09 + (0.12 if u.style else 0)
 	if u == boss:
 		u.style = (u.sequence + stage + phase) % 4
 		u.telegraph = [0.82,0.91,1.22,0.67][u.style] - 0.04*phase
@@ -656,12 +665,16 @@ func _connects(u: Unit, at: Vector3, reach: float) -> bool:
 
 func _release(u: Unit, i: int, target: Unit):
 	var reach := u.range_of_attack()
-	u.recovery = 0.38
+	u.recovery = BOSS_RECOVERY if u==boss else RECOVERY
+	if u==boss:
+		sound.emit("roar")
+	elif u.pos.distance_squared_to(player)<81:
+		sound.emit("cry")
 	u.wait = _rng.randf_range(1.7,3.8) if u != boss else 1.04 - phase*0.18
 	if u.kind == 3 or (u == boss and u.style == 1):
 		u.dash = 0.55 if u == boss else 0.81
 		return
-	if u.kind == 2:
+	if u.kind == 2 and not u.melee:
 		if arrows.size() < 26:
 			var velocity := (u.aim-u.pos-Vector3.UP*0.25).normalized()
 			if velocity.is_zero_approx():
@@ -672,7 +685,7 @@ func _release(u: Unit, i: int, target: Unit):
 				sound.emit("bow")
 		return
 	if u.kind == 0 and u.style == 1:
-		u.pos = constrain(u.pos + u.face*0.77,0.45)
+		u.pos = constrain(u.pos + u.face*0.28,0.45)
 	if target:
 		if _connects(u,target.pos,reach) and campaign.terrain.clear_line(u.pos,target.pos):
 			_damage(target,u.force,u.face*4,false)
@@ -688,7 +701,8 @@ func _release(u: Unit, i: int, target: Unit):
 
 func _advance_unit(i:int,u:Unit,dt:float,contact:Squad=null):
 	u.flash = maxf(0,u.flash-dt)
-	u.recovery = maxf(0,u.recovery-dt)
+	if u!=boss or u.dash<=0:
+		u.recovery = maxf(0,u.recovery-dt)
 	u.launch = maxf(0,u.launch-dt)
 	if u.fall > 0 or u.stun > 0:
 		u.pos = constrain(u.pos + u.recoil*dt,0.43)
@@ -710,11 +724,11 @@ func _advance_unit(i:int,u:Unit,dt:float,contact:Squad=null):
 		if u.wind<=0:
 			if u.local_foe>=0 and units[u.local_foe].hp>0:
 				u.target=u.local_foe
-			elif not ally and range_sq<CONTACT_RANGE*CONTACT_RANGE:
+			elif u.melee or (not ally and range_sq<CONTACT_RANGE*CONTACT_RANGE):
 				u.target=-1
 			elif lost or (i+_frame)%18==0:
 				u.target=_formation_target(u,contact)
-			if u.target<0 and campaign.hold(self,i,u):
+			if not u.melee and u.target<0 and campaign.hold(self,i,u):
 				return
 	var target := units[u.target] if u.target >= 0 else null
 	var aim := target.pos if target else player
@@ -747,17 +761,17 @@ func _advance_unit(i:int,u:Unit,dt:float,contact:Squad=null):
 	else:
 		var heading:Vector3=campaign.terrain.waypoint(u.pos,aim) if u==boss and dist>4 and not campaign.duel else aim
 		u.face=(heading-u.pos).slide(Vector3.UP).normalized()
-		if (target or (not ally and aim==player)) and dist<REACH[u.kind] and u.wait<=0:
+		if (target or (not ally and aim==player)) and dist<REACH[0 if u.melee else u.kind] and u.wait<=0:
 			# 限制同时攻击玩家的兵数，保证每个危险动作都能读到前摇。
 			if target or u == boss or threats.size() < 6:
 				_windup(u,i,aim)
 			else:
 				u.wait = _rng.randf_range(0.34,1.2)
 		else:
-			var gap:=minf(REACH[u.kind]-0.12,1.25+(i%7)*0.16)
+			var gap:=minf(REACH[0 if u.melee else u.kind]-0.12,1.25+(i%7)*0.16)
 			if u.kind == 5:
 				gap = 2.9
-			elif u.kind == 2:
+			elif u.kind == 2 and not u.melee:
 				gap = 12
 			if dist > gap:
 				var pace: float = SPEED[u.kind]
@@ -773,15 +787,19 @@ func _advance_unit(i:int,u:Unit,dt:float,contact:Squad=null):
 		u.pos=constrain(u.pos,minf(u.radius,0.72))
 func _cell_id(p:Vector3)->int:
 	return (floori((p.z+Land.OZ)/CONTACT_RANGE)+1)*GRID_WIDTH+floori((p.x+Land.OX)/CONTACT_RANGE)+1
-func _guard_target(u:Unit)->void:
+func _guard_target(u:Unit,enemy_archer:=false)->void:
 	var cell:=_cell_id(u.pos)
-	var best:=4*CONTACT_RANGE*CONTACT_RANGE
+	var best:=SHEATHE_DISTANCE*SHEATHE_DISTANCE if enemy_archer else 4*CONTACT_RANGE*CONTACT_RANGE
+	if enemy_archer:
+		best=minf(best,u.pos.distance_squared_to(player))
 	for row in range(cell-GRID_WIDTH*2,cell+GRID_WIDTH*3,GRID_WIDTH):
 		for col in range(row-2,row+3):
+			if col<0 or col>=_crowd.size():
+				continue
 			var k:=_crowd[col]
 			while k>=0:
 				var other:=units[k]
-				if other.kind!=4:
+				if (other.kind==4)==enemy_archer:
 					var d:=u.pos.distance_squared_to(other.pos)
 					if d<best and campaign.terrain.clear_line(u.pos,other.pos):
 						u.local_foe=k
@@ -791,7 +809,7 @@ func _separate(u:Unit,index:int,dt:float)->void:
 	var p:=u.pos
 	var cell:=_cell_id(p)
 	var ally:=u.kind==4
-	u.body=u.radius
+	u.body=u.radius+0.16
 	u.local_foe=-1
 	u.closest=CONTACT_RANGE*CONTACT_RANGE if ally else minf(CONTACT_RANGE*CONTACT_RANGE,p.distance_squared_to(player))
 	u.push=Vector3.ZERO
@@ -835,6 +853,24 @@ func _contacts(dt:float)->void:
 			if u.hp>0 and u.launch<=0 and u.dash<=0:
 				_separate(u,index,dt)
 	for u in _active:
+		if u.kind==2:
+			if u.local_foe<0:
+				_guard_target(u,true)
+			var distance:=u.pos.distance_squared_to(player)
+			if u.local_foe>=0:
+				distance=minf(distance,u.pos.distance_squared_to(units[u.local_foe].pos))
+			var threshold:=SHEATHE_DISTANCE if u.melee else DRAW_DISTANCE
+			if distance<threshold*threshold:
+				if not u.melee:
+					u.wind=0
+					u.wait=0.24
+					u.recovery=0
+				u.melee=true
+			else:
+				u.local_foe=-1
+				if u.melee and u.wind<=0 and u.recovery<=0:
+					u.melee=false
+					u.target=-1
 		if u.kind==4 and boss.hp>0 and u.pos.distance_squared_to(boss.pos)<u.closest and campaign.terrain.contact_open(u.pos,boss.pos):
 			u.local_foe=ENEMIES+ALLIES
 		var p:=u.pos+u.push.limit_length(dt*6.0)
@@ -1217,7 +1253,7 @@ func _archery(group:Squad,dt:float)->void:
 	if drawing and group.reload<=0.85:
 		for i in range(group.first,group.first+group.size):
 			var u:=units[i]
-			if u.local_foe>=0 or u.wind>0:
+			if u.melee or u.local_foe>=0 or u.wind>0:
 				continue
 			u.face=(aim-u.pos).slide(Vector3.UP).normalized()
 			u.wait=2.0
@@ -1226,7 +1262,7 @@ func _archery(group:Squad,dt:float)->void:
 	var origins:=PackedVector3Array()
 	for i in range(group.first,group.first+group.size):
 		var u:=units[i]
-		if u.hp<=0 or u.stun>0 or u.wind>0 or u.local_foe>=0:
+		if u.hp<=0 or u.stun>0 or u.wind>0 or u.local_foe>=0 or u.melee:
 			continue
 		u.face=(aim-u.pos).slide(Vector3.UP).normalized()
 		origins.append(u.pos+Vector3.UP*1.53)
@@ -1379,7 +1415,10 @@ func _advance_squad(group:Squad,dt:float,orders:bool)->void:
 			continue
 		if u.hp>0:
 			rank+=1
-		if u.stun>0 or u.fall>0 or u.wind>0 or u.dash>0 or u.local_foe>=0:
+		if u.melee and u.wind<=0 and u.recovery<=0 and u.local_foe<0 and u.pos.distance_squared_to(player)>=SHEATHE_DISTANCE*SHEATHE_DISTANCE:
+			u.melee=false
+			u.target=-1
+		if u.melee or u.stun>0 or u.fall>0 or u.wind>0 or u.dash>0 or u.local_foe>=0:
 			group.resting=false
 			_advance_unit(i,u,step,contact)
 		elif remote or quiet or garrison or group.archers:
@@ -1553,6 +1592,9 @@ func restore(data: Dictionary):
 	_troop_dt=0.0
 	for u in _active:
 		u.local_foe=-1
+		if u.melee and u.wind<=0 and u.recovery<=0 and u.pos.distance_squared_to(player)>SHEATHE_DISTANCE*SHEATHE_DISTANCE:
+			if u.target<0 or u.pos.distance_squared_to(units[u.target].pos)>SHEATHE_DISTANCE*SHEATHE_DISTANCE:
+				u.melee=false
 	_active.clear()
 	_contact_dt=0.0
 	# 存档中的锻造是开战时的选择。菜单后来换装不能回填旧战斗的气血。

@@ -27,6 +27,34 @@ var _hero_flash := false
 var _boss_flash := false
 var _feet := 0.0
 var _gallop:=0
+var _swing:=0
+var _arms:Array[MultiMesh]=[]
+var _props:Array[MultiMesh]=[]
+
+func _yaw(u:Battle.Unit,dt:float)->float:
+	var goal:=atan2(-u.face.x,-u.face.z)
+	if is_inf(u.visual_yaw):
+		u.visual_yaw=goal
+	elif not u.face.is_zero_approx():
+		u.visual_yaw=rotate_toward(u.visual_yaw,goal,dt*8.5)
+	return u.visual_yaw
+
+func _swing_pose(u:Battle.Unit,body:Transform3D,team:int,n:int)->void:
+	var wind:=1.0-u.wind/maxf(0.01,u.telegraph) if u.wind>0 else 1.0
+	var recover:=1.0-u.recovery/Battle.RECOVERY if u.wind<=0 else 0.0
+	var load:=smoothstep(0,0.55,wind)
+	var strike:=smoothstep(0.74,1.07,wind+recover)
+	var settle:=1.0-smoothstep(0.22,1.0,recover)
+	var cut:=(load-1.36*smoothstep(0.76,1.19,wind+recover))*settle
+	var elbow:=Vector3(-0.381,0.932,0)
+	var hand:=Vector3(-0.391,0.934,-0.343)
+	var swing:=Basis(Vector3.UP,cut*(0.32 if u.style else 1.05))*Basis(Vector3.RIGHT,cut*0.67)
+	swing=swing.scaled_local(Vector3(1,1,1+0.68*strike*settle))
+	var arm:=Transform3D(swing,elbow-swing*elbow)
+	var blade:=Basis(Vector3.UP,cut*1.1+0.52*strike*settle)*Basis(Vector3.RIGHT,-strike*settle*(1.55 if u.style else 1.94))
+	_arms[team].set_instance_transform(n,body*arm)
+	_props[team].set_instance_transform(n,body*Transform3D(blade,arm*hand-blade*hand))
+
 
 func _batch(mesh: Mesh, capacity: int, colors := false) -> MultiMesh:
 	var m := MultiMesh.new()
@@ -60,6 +88,14 @@ func build(b: Battle):
 	for elite:bool in [false,true]:
 		for step in Actors.STRIDE_FRAMES:
 			models.append(_batch(Actors.troop(3,false,false,elite,step),ceili(float(Battle.UNIT_CAP)/Battle.SQUAD_SIZE) if elite else Battle.UNIT_CAP))
+	_swing=models.size()
+	for team in 3:
+		_arms.append(_batch(Actors.swing_arm(team>0),Battle.UNIT_CAP))
+		_props.append(_batch(Actors.swing_prop(team>0,team==2),Battle.UNIT_CAP))
+	for elite:bool in [false,true]:
+		for kind:int in [0,1,4,4]:
+			var guard:bool=(models.size()-_swing)%4==3
+			models.append(_batch(Actors.troop(kind,false,guard,elite,-1,true),Battle.UNIT_CAP))
 	hero = Actors.new()
 	enemy = Actors.new()
 	add_child(hero)
@@ -166,7 +202,7 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 	enemy.visible = boss.hp > 0 or boss.fall > 0
 	var boss_delta:=boss.pos-enemy.position
 	enemy.position = boss.pos
-	enemy.basis = Basis(Vector3.UP,atan2(-boss.face.x, -boss.face.z))
+	enemy.basis = Basis(Vector3.UP,_yaw(boss,dt))
 	enemy.travel(boss_delta)
 	if boss.hp <= 0:
 		var fall := clampf(1-boss.fall/0.55+end_time,0,1)
@@ -176,8 +212,10 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 	elif boss.stun > 0:
 		enemy.pose(t,0,"hit",0.5,1)
 	elif boss.wind > 0 or boss.recovery > 0 or boss.dash > 0:
-		var phase := 0.4*(1-boss.wind/boss.telegraph) if boss.wind > 0 else 1-0.6*boss.recovery/0.38
-		enemy.pose(t,0,"heavy" if boss.style in [1,2] else "light",clampf(phase,0,1),boss.style+1)
+		var phase := 0.4*(1-boss.wind/boss.telegraph) if boss.wind > 0 else 1-0.6*boss.recovery/Battle.BOSS_RECOVERY
+		if boss.dash>0:
+			phase=0.42
+		enemy.pose(t,0,"light",clampf(phase,0,1),5 if boss.followup else boss.style+1)
 	else:
 		enemy.pose(t,1 if boss.moving else 0,"idle",0,1)
 	var shadows := 0
@@ -203,6 +241,7 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 	var boom:=cam.distance_squared_to(b.player)
 	var near_dist := 16*16 if high else 10*10
 	var horse_dist:=46*46 if high else 26*26
+	var swings:=[0,0,0]
 	var index := 0
 	for u in b.units:
 		index += 1
@@ -220,16 +259,17 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 			if a.dot(ray)>0 and absf(a.cross(side).y)<1.25:
 				continue
 		var detailed:=d2<(horse_dist if u.kind==3 else near_dist)
-		var id:=u.kind+(0 if detailed else 5)
+		var kind:=0 if u.melee else u.kind
+		var id:=kind+(0 if detailed else 5)
 		if index>b.escort.first and index<=b.escort.first+b.escort.size:
 			id=15 if d2<near_dist else 16
 		if u.elite:
-			id=17+u.kind
+			id=17+kind
 		if u.flash > 0 and end_time < 0.11 and d2 < 23*23:
-			id = u.kind+10
+			id = kind+10
 		var p := u.pos
 		var foot := p
-		var basis := Basis(Vector3.UP, atan2(-u.face.x,-u.face.z))
+		var basis := Basis(Vector3.UP, _yaw(u,dt))
 		var phase := t * 11 + index * 7.3
 		if u.hp <= 0:
 			var f := 1-(u.fall-end_time*0.75)/0.55
@@ -241,12 +281,24 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 			basis = basis*Basis(Vector3.RIGHT,0.58)
 		elif u.stun > 0:
 			basis = basis * Basis(Vector3.RIGHT, 0.45)
+		elif kind in [0,1,4] and d2<28*28 and (u.wind>0 or u.recovery>0) and u.flash<=0:
+			var team:=2 if id in [15,16] else (1 if kind==4 else 0)
+			id=_swing+(team+1 if team else kind)+(4 if u.elite else 0)
+			var tension:=1.0-u.wind/maxf(0.01,u.telegraph)
+			var extension:=smoothstep(0.7,1,tension)
+			if u.wind<=0:
+				extension*=smoothstep(0,0.42,u.recovery)
+			var brace:=smoothstep(0,0.65,tension)*(1.0-extension) if u.wind>0 else 0.0
+			p-=basis.z*extension*0.32
+			basis*=Basis(Vector3.UP,0.54*brace-0.62*extension)*Basis(Vector3.RIGHT,0.16*brace-0.24*extension)
+			_swing_pose(u,Transform3D(basis.scaled_local(Vector3.ONE*(1.02 if u.elite else 0.91)),p),team,swings[team])
+			swings[team]+=1
 		elif u.wind > 0:
 			var tension := 1-u.wind/maxf(0.01,u.telegraph)
 			basis = basis * Basis(Vector3.RIGHT,0.12+0.38*tension)
 			basis *= Basis(Vector3.FORWARD,0.24*tension if u.style else -0.18*tension)
 		elif u.recovery > 0:
-			basis *= Basis(Vector3.RIGHT,-0.48*u.recovery/0.38)
+			basis *= Basis(Vector3.RIGHT,-0.48*u.recovery/Battle.RECOVERY)
 		elif u.kind==3 and detailed and u.moving and u.flash<=0:
 			var stride:=fposmod(t*2.85+index*0.37,1.0)
 			id=_gallop+floori(stride*Actors.STRIDE_FRAMES)+(Actors.STRIDE_FRAMES if u.elite else 0)
@@ -264,6 +316,9 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 		if d2<(58*58 if high else 20*20):
 			_shadow(foot,shadows,1.45 if u.kind == 3 else 1.0)
 			shadows += 1
+	for team in 3:
+		_arms[team].visible_instance_count=swings[team]
+		_props[team].visible_instance_count=swings[team]
 	visible_soldiers = 0
 	for i in models.size():
 		models[i].visible_instance_count = count[i]
@@ -377,7 +432,7 @@ func _draw_fx(dt: float, menu: bool):
 			var ratio := 1.0-u.wind/u.telegraph
 			var ring := u.pos + Vector3.UP*0.13
 			var tint := SUN if u.wind > Battle.PARRY_WINDOW else RED
-			if u.kind == 2:
+			if u.kind == 2 and not u.melee:
 				_strip(u.aim+Vector3.UP*0.15,1.0,0.13,tint)
 			elif u.kind == 3 or (u==sim.boss and u.style==1):
 				for i in 7:

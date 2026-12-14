@@ -417,7 +417,33 @@ func _intercept()->void:
 	b._contacts(b.CONTACT_STEP)
 	b._advance_squad(line,b.CONTACT_STEP,false)
 	check(soldier.target==2 and soldier.wind>0,"行军中的普通友军也优先攻击脚边的敌人")
+func _archer_melee()->void:
+	var b:=Battle.new(0,1,1)
+	var squad:=b.squads[b.ENEMIES/b.SQUAD_SIZE-4]
+	var archer:=b.units[squad.first]
+	var ally:=b.units[b.escort.first]
+	var land=b.campaign.terrain
+	squad.nearby=true
+	archer.pos=land.at(0,-252)
+	b.player=land.at(0,-253.65)
+	b._contacts(0.033)
+	check(archer.melee and archer.range_of_attack()<4,"近身弓手拔刀")
+	b._advance_unit(squad.first,archer,0.3)
+	check(archer.wind>0,"拔刀后向玩家出招")
+	b._advance_unit(squad.first,archer,1.2)
+	check(b.arrows.is_empty(),"近战不发箭")
+	b.player=land.at(0,-260)
+	archer.recovery=0
+	b._contacts(0.033)
+	check(not archer.melee,"脱离近战后换回弓")
+	ally.pos=archer.pos+Vector3.RIGHT*2.8
+	b._contacts(0.033)
+	check(archer.melee and archer.local_foe==b.escort.first,"友军靠近也会迫使弓手拔刀")
+	ally.pos=archer.pos+Vector3.RIGHT*3.9
+	b._contacts(0.033)
+	check(archer.melee,"临界距离保留近战")
 func _archers()->void:
+	_archer_melee()
 	var b:=Battle.new(0,1,1)
 	var squad:=b.squads[b.ENEMIES/b.SQUAD_SIZE-4]
 	b.player=b.campaign.terrain.at(0,-15)

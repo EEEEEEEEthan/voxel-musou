@@ -78,6 +78,10 @@ func _init(hero: int, mode: String, combo: int):
 			step = [4,1,0,6][hero]
 			beats = [3,2,1,3][hero]
 			duration = 0.88
+	# 延长动作时保留每招的进身距离。
+	var original:=duration
+	duration=duration*1.18+(0.10 if mode=="light" else 0.06)
+	step*=original/duration
 
 func beat_time(i: int) -> float:
 	return 0.4 + i * (0.16 if beats == 3 else 0.27)

@@ -27,6 +27,8 @@ func _ready()->void:
 	_rng.seed=317
 	_lute()
 	_impacts()
+	_shout("short",0.29,187,790,1230)
+	_shout("long",0.49,149,650,1090)
 	_bus="Battle_%d"%get_instance_id()
 	var index:=AudioServer.bus_count
 	AudioServer.add_bus()
@@ -135,6 +137,13 @@ func fx(event:String)->void:
 	_cooldowns[event]=0.055
 	var p:=_rng.randf_range(0.93,1.07)
 	match event:
+		"voice0","voice1","voice2","voice3":
+			var hero:=event.to_int()
+			_play("long" if hero==2 else "short",-2,p*[1.04,0.87,0.91,1.16][hero])
+		"roar":_play("long",-1,p*0.79)
+		"cry":
+			_cooldowns[event]=0.52
+			_play("short",-13,_rng.randf_range(0.78,1.12))
 		"ui":_play("lute",-10,2.0)
 		"light":_play("swing",-6,p*1.25)
 		"heavy":
@@ -258,3 +267,30 @@ func _impacts()->void:
 					pcm[i]=(air+0.16*sin(a*(540-810*t)))*swell
 			pcm[i]*=minf(1.0,t*1100)
 		_save(key,pcm,key=="gong")
+
+# 气声起音，带音高滑落的声门脉冲经过两个元音共振峰。
+func _shout(key:String,seconds:float,pitch:float,f1:float,f2:float)->void:
+	var pcm:=PackedFloat32Array()
+	pcm.resize(int(seconds*RATE))
+	var phase:=0.0
+	var a:=0.0
+	var b:=0.0
+	var c:=0.0
+	var d:=0.0
+	var k1:=1.952*cos(TAU*f1/RATE)
+	var k2:=1.936*cos(TAU*f2/RATE)
+	for i in pcm.size():
+		var t:=float(i)/pcm.size()
+		var noise:=_rng.randf_range(-1,1)
+		phase+=pitch*(1.08+0.29*sin(PI*minf(t*2.3,1))-0.34*t+0.07*noise)/RATE
+		var onset:=smoothstep(0.05,0.21,t)
+		var pulse:=pow(1-fposmod(phase,1),7.0)
+		var source:=pulse*onset*(0.8+0.2*sin(PI*phase))+noise*(0.33-0.26*onset)
+		var low:=source+k1*a-0.953*b
+		var high:=source+k2*c-0.937*d
+		b=a
+		a=low
+		d=c
+		c=high
+		pcm[i]=tanh(0.27*low+0.18*high)*smoothstep(0,0.09,t)*(1-smoothstep(0.43,1,t))
+	_save(key,pcm)

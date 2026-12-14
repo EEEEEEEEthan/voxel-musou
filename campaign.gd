@@ -147,7 +147,7 @@ func _deploy(b)->void:
 				continue
 			var inside:=false
 			for fort in terrain.forts:
-				if absf(q.x-fort.flag.x)<18.2 and absf(q.y-fort.flag.z)<17.2:
+				if absf(q.x-fort.flag.x)<20.4 and absf(q.y-fort.flag.z)<19.4:
 					inside=true
 					break
 			if inside:
@@ -524,7 +524,7 @@ func _defense(b,dt:float)->void:
 		if signal_fire:
 			for i in LOOKOUT:
 				var archer=b.units[i]
-				if archer.hp>0 and archer.stun<=0 and archer.pos.distance_to(_ranks[i])<3:
+				if not archer.melee and archer.hp>0 and archer.stun<=0 and archer.pos.distance_to(_ranks[i])<3:
 					salvo_from.append(archer.pos+Vector3.UP*1.45)
 			if salvo_from.is_empty():
 				_salvo=0.4
