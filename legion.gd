@@ -50,7 +50,8 @@ func _yaw(u:Battle.Unit,dt:float)->float:
 	if is_inf(u.visual_yaw):
 		u.visual_yaw=goal
 	elif not u.face.is_zero_approx():
-		u.visual_yaw=rotate_toward(u.visual_yaw,goal,dt*8.5)
+		var eased:=lerp_angle(u.visual_yaw,goal,1-exp(-18*dt))
+		u.visual_yaw=rotate_toward(u.visual_yaw,eased,dt*8.5)
 	return u.visual_yaw
 
 func _swing_pose(u:Battle.Unit,body:Transform3D,team:int,n:int)->void:
@@ -70,21 +71,30 @@ func _swing_pose(u:Battle.Unit,body:Transform3D,team:int,n:int)->void:
 	_props[team].set_instance_transform(n,body*Transform3D(blade,arm*hand-blade*hand))
 
 
-func _batch(mesh: Mesh, capacity: int, colors := false) -> MultiMesh:
+var _troop_stains:=ShaderMaterial.new()
+func _troop(mesh:Mesh,capacity:int)->MultiMesh:
+	return _batch(mesh,capacity,true,true)
+
+func _batch(mesh: Mesh, capacity: int, colors := false, stained:=false) -> MultiMesh:
 	var m := MultiMesh.new()
 	m.transform_format = MultiMesh.TRANSFORM_3D
 	m.use_colors = colors
 	m.mesh = mesh
+	m.use_custom_data=stained
 	m.instance_count = capacity
 	m.visible_instance_count = 0
 	var node := MultiMeshInstance3D.new()
 	node.multimesh = m
+	if stained:
+		node.material_override=_troop_stains
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(node)
 	return m
 
 func build(b: Battle):
 	sim = b
+	_troop_stains.shader=Actors.STAIN_SHADER
+	_troop_stains.set_shader_parameter("crowd",true)
 	_flare=OmniLight3D.new()
 	_flare.light_color=b.aura_color()
 	_flare.omni_attenuation=0.65
@@ -92,21 +102,21 @@ func build(b: Battle):
 	add_child(_flare)
 	for j in 2:
 		for i in 5:
-			models.append(_batch(Actors.troop(i, j == 1),Battle.UNIT_CAP))
+			models.append(_troop(Actors.troop(i, j == 1),Battle.UNIT_CAP))
 	_hit_material.albedo_color = Color("fff8dc")
 	_hit_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	for i in 5:
 		var white := Actors.troop(i,false).duplicate() as ArrayMesh
 		white.surface_set_material(0,_hit_material)
 		models.append(_batch(white,Battle.UNIT_CAP))
-	models.append(_batch(Actors.troop(4,false,true),Battle.ESCORT_SIZE))
-	models.append(_batch(Actors.troop(4,true,true),Battle.ESCORT_SIZE))
+	models.append(_troop(Actors.troop(4,false,true),Battle.ESCORT_SIZE))
+	models.append(_troop(Actors.troop(4,true,true),Battle.ESCORT_SIZE))
 	for kind in 5:
-		models.append(_batch(Actors.troop(kind,false,false,true),(ceili(float(Battle.UNIT_CAP)/Battle.SQUAD_SIZE)+14)))
+		models.append(_troop(Actors.troop(kind,false,false,true),(ceili(float(Battle.UNIT_CAP)/Battle.SQUAD_SIZE)+14)))
 	_gallop=models.size()
 	for elite:bool in [false,true]:
 		for step in Actors.STRIDE_FRAMES:
-			models.append(_batch(Actors.troop(3,false,false,elite,step),(ceili(float(Battle.UNIT_CAP)/Battle.SQUAD_SIZE)+14) if elite else Battle.UNIT_CAP))
+			models.append(_troop(Actors.troop(3,false,false,elite,step),(ceili(float(Battle.UNIT_CAP)/Battle.SQUAD_SIZE)+14) if elite else Battle.UNIT_CAP))
 	_swing=models.size()
 	for team in 3:
 		_arms.append(_batch(Actors.swing_arm(team>0),Battle.UNIT_CAP))
@@ -114,9 +124,9 @@ func build(b: Battle):
 	for elite:bool in [false,true]:
 		for kind:int in [0,1,4,4]:
 			var guard:bool=(models.size()-_swing)%4==3
-			models.append(_batch(Actors.troop(kind,false,guard,elite,-1,true),Battle.UNIT_CAP))
+			models.append(_troop(Actors.troop(kind,false,guard,elite,-1,true),Battle.UNIT_CAP))
 	_wall=models.size()
-	models.append(_batch(Actors.troop(1,false,false,false,-1,false,true),Battle.UNIT_CAP))
+	models.append(_troop(Actors.troop(1,false,false,false,-1,false,true),Battle.UNIT_CAP))
 	hero = Actors.new()
 	enemy = Actors.new()
 	add_child(hero)
@@ -258,6 +268,7 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 	var delta:=(b.player-hero.position).slide(Vector3.UP)
 	var walking:=not menu and b.result=="" and b.airborne<=0 and dt>0 and delta.length_squared()<9
 	running=clampf(delta.slide(Vector3.UP).length()/maxf(dt*1.5,0.001),0,1) if walking else 0.0
+	hero.set_stains(b.hero_stains(),b.hero+7)
 	hero.position=b.player+Vector3.UP*b.air_height
 	var yaw:=atan2(-b.face.x,-b.face.z)
 	hero.rotation=Vector3(0,yaw if menu or b.burst_time>0 else lerp_angle(hero.rotation.y,yaw,1-exp(-25*dt)),0)
@@ -284,6 +295,7 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 	var boss := b.boss
 	if enemy._kind!=Battle.Move.RIG[boss.weapon]:
 		enemy.build(Battle.Move.RIG[boss.weapon],3)
+	enemy.set_stains(boss.stains(),abs(b.campaign.boss_name.hash()))
 	enemy.visible = boss.hp > 0 or boss.fall > 0
 	var boss_delta:=boss.pos-enemy.position
 	enemy.position = boss.pos+Vector3.UP*boss.leap()
@@ -367,6 +379,7 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 		var foot := p
 		var basis := Basis(Vector3.UP, _yaw(u,dt))
 		var phase := t * 11 + index * 7.3
+		u.gait=move_toward(u.gait,1.0 if u.moving and u.wind<=0 and u.recovery<=0 and u.stun<=0 else 0.0,dt*8)
 		if u.hp <= 0:
 			var f := 1-(u.fall-end_time*0.75)/0.55
 			p += u.recoil * minf(0.2,end_time*0.5)
@@ -403,11 +416,15 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 			id=_gallop+floori(stride*Actors.STRIDE_FRAMES)+(Actors.STRIDE_FRAMES if u.elite else 0)
 			p.y+=0.07+sin(TAU*stride)*0.066
 			basis*=Basis(Vector3.RIGHT,cos(TAU*stride)*0.095)
-		elif u.moving:
-			p.y += absf(sin(phase))*0.09
+		elif u.gait>0:
+			p.y += absf(sin(phase))*0.09*u.gait
 			if id < 5:
-				basis = basis * Basis(Vector3.FORWARD,sin(phase)*0.075)
+				basis = basis * Basis(Vector3.FORWARD,sin(phase)*0.075*u.gait)
 		var stature:=1.02 if u.elite else 0.91
+		if models[id].use_custom_data:
+			var wear:=u.stains() if d2<42*42 else Vector2.ZERO
+			models[id].set_instance_color(count[id],Color.WHITE)
+			models[id].set_instance_custom_data(count[id],Color(wear.x,wear.y,(index%127)/127.0))
 		models[id].set_instance_transform(count[id],Transform3D(basis.scaled_local(Vector3.ONE*stature),p))
 		count[id] += 1
 		if d2<(58*58 if high else 20*20):
@@ -431,6 +448,7 @@ func _draw_officer(u:Battle.Unit,t:float,dt:float)->void:
 		model.build(Battle.Move.RIG[u.weapon],0 if u.kind==4 else 3)
 		_officers[u.officer]=model
 	var actor:Node3D=_officers[u.officer]
+	actor.set_stains(u.stains(),abs(u.officer.hash()))
 	actor.visible=true
 	actor.travel(u.pos-actor.position)
 	actor.position=u.pos+Vector3.UP*u.leap()

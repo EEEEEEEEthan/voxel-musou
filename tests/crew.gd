@@ -11,6 +11,7 @@ func check(ok:bool,label:String)->void:
 
 func _ready()->void:
 	var b:=Battle.new(0,0,1)
+	_personal_marks(Battle.new(0,0,1))
 	var c=b.campaign
 	var worker:=b.units[b.ENEMIES+1]
 	worker.pos=c.destination(b)
@@ -62,3 +63,21 @@ func _ready()->void:
 	print("友军交互和血迹测试，失败 ",failures)
 	await get_tree().process_frame
 	get_tree().current_scene.quit_game(1 if failures else 0)
+
+func _personal_marks(b:Battle)->void:
+	var soldier:=b.units[b.ENEMIES+3]
+	var foe:=b.units[4]
+	check(soldier.stains()==Vector2.ZERO,"新兵没有血渍")
+	b._damage(foe,foe.hp,Vector3.ZERO,false,soldier)
+	check(soldier.takedowns==1 and soldier.stains().x>0 and b.kills==0,"个人斩数独立")
+	b._damage(soldier,5,Vector3.ZERO,false)
+	check(soldier.stains().y>0,"受伤染血")
+	b._wound(null,20)
+	b.hp=b.max_hp
+	var wear:=b.hero_stains()
+	var saved:=b.snapshot()
+	b.restore(saved)
+	check(wear.y>0 and b.hero_stains()==wear and b.units[b.ENEMIES+3].takedowns==1,"回血和续战保留血渍")
+	for hero in 4:
+		var move:=Battle.Move.new(hero,"musou",0)
+		check(is_equal_approx(move.radius,[9.8,11.5,10.6,11.0][hero]),"无双半径")

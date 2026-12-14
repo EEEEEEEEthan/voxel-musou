@@ -222,6 +222,8 @@ func _boss(b,title:String,p:Vector3,health:float)->void:
 	u.equip(title)
 	u.pos=p
 	u.hp=health
+	u.wounds=0
+	u.takedowns=0
 	u.face=(b.player-p).slide(Vector3.UP).normalized()
 	u.wind=0
 	u.wait=0.9

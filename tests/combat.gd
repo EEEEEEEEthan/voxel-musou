@@ -15,6 +15,7 @@ func _ready() -> void:
 	_intercept()
 	_archers()
 	_spacing()
+	_front_line()
 	_riders()
 	_flanks()
 	_fire_post()
@@ -534,3 +535,47 @@ func _riders()->void:
 		b.advance(1.0/30,Vector3.ZERO,{},{})
 		peak=maxf(peak,b.air_height)
 	check(peak>0 and b.player.z>old.z and b.airborne<=0,"汜水关正面迎击第一队骑兵，确实被撞飞并落地")
+
+func _front_line()->void:
+	var b:=Battle.new(0,0,1)
+	var row:Array[int]=[]
+	for group in b.squads:
+		group.alive=0
+	for team in 2:
+		var group:=b.escort if team else b.squads[1]
+		group.alive=8
+		group.nearby=true
+		for j in group.size:
+			var i:=group.first+j
+			var u:=b.units[i]
+			if j>=8:
+				u.hp=0
+				continue
+			row.append(i)
+			u.kind=4 if team else 0
+			u.wait=10
+			u.pos=b.campaign.terrain.at((j-3.5)*1.47,0.71 if team else -0.71)
+	var drift:=0.0
+	var swaps:=0
+	var steps:=0
+	for tick in 120:
+		var positions:=PackedVector3Array()
+		for i in row:
+			positions.append(b.units[i].pos)
+		if tick%2==0:
+			b._contacts(1.0/30)
+		for j in row.size():
+			var u:=b.units[row[j]]
+			var old:=u.target
+			b._advance_unit(row[j],u,1.0/60)
+			if tick>=60:
+				drift+=u.pos.distance_to(positions[j])
+				steps+=int(u.moving)
+				if old!=u.target:
+					swaps+=1
+	print("两排接战稳定后每兵每秒位移 ",drift/row.size(),"，换目标 ",swaps,"，追击帧 ",steps)
+	check(drift/row.size()<0.03 and swaps==0 and steps==0,"接敌待招期间不来回挤动")
+	for i in row:
+		b.units[i].wait=0
+		b._advance_unit(i,b.units[i],1.0/60)
+		check(b.units[i].wind>0,"停止挤动后仍能出招")

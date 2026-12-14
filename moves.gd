@@ -102,7 +102,7 @@ func _init(hero: int, action: String, branch: int, form:=""):
 		"musou":
 			title = BURST[hero]
 			power = [420,478,508,447][hero]
-			radius = [11.5,13.5,12.5,13.0][hero]
+			radius = [9.8,11.5,10.6,11.0][hero]
 			spread = -1
 			step = [4,1,0,6][hero]
 			beats = [3,2,1,3][hero]

@@ -80,8 +80,32 @@ func _part(parent: Node3D, label: String, maker: Callable, side := 0) -> MeshIns
 	parent.add_child(node)
 	return node
 
+const STAIN_SHADER=preload("res://stains.gdshader")
+var _stain_materials:Array[ShaderMaterial]=[]
+var _marks:=Vector3.ZERO
+
+func set_stains(amount:Vector2,pattern:int)->void:
+	if amount==Vector2.ZERO and _stain_materials.is_empty():
+		return
+	var marks:=Vector3(amount.x,amount.y,(pattern%127)/127.0)
+	if marks==_marks:
+		return
+	if _stain_materials.is_empty():
+		for is_head in [false,true]:
+			var mat:=ShaderMaterial.new()
+			mat.shader=STAIN_SHADER
+			mat.set_shader_parameter("head",is_head)
+			_stain_materials.append(mat)
+		for part in find_children("*","MeshInstance3D",true,false):
+			part.material_override=_stain_materials[int(part==_head)]
+	for mat in _stain_materials:
+		mat.set_shader_parameter("marks",marks)
+	_marks=marks
+
 var appearance:=0
 func build(kind: int,skin:=-1) -> void:
+	_stain_materials.clear()
+	_marks=Vector3.ZERO
 	appearance=kind if skin<0 else skin
 	costume=appearance
 	if is_instance_valid(_body):

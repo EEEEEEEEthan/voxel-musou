@@ -94,6 +94,10 @@ class Squad:
 		var width:=mini(columns,total-row*columns)
 		return side*(offset%columns-(width-1)*0.5)*(1.42 if narrow else 1.78)+direction*((rows-1)*0.5-row)*1.82
 class Unit:
+	var takedowns:=0
+	var wounds:=0.0
+	func stains()->Vector2:
+		return Vector2(0.56*takedowns/(takedowns+2.0),0.68*sqrt(wounds))
 	var elite:=false
 	var officer:=""
 	var gear:=-1
@@ -154,6 +158,7 @@ class Unit:
 	var stun := 0.0
 	var recoil := Vector3.ZERO
 	var moving := false
+	var gait:=0.0
 	var target := -1
 	var fall := 0.0
 	var style := 0
@@ -193,10 +198,12 @@ class Unit:
 	func snapshot() -> Array:
 		return [pos, face, hp, wait, wind, dash, stun, recoil, moving, target, fall,
 			style,telegraph,recovery,flash,sequence,launch,aim,followup,kind,elite,melee,officer,braced,shield_slot,gear,beat,
-			[technique.mode,technique.combo,technique.variant] if technique else []]
+			[technique.mode,technique.combo,technique.variant] if technique else [],takedowns,wounds]
 
 	func restore(row: Array):
 		next_route=0
+		takedowns=row[28] if row.size()>28 else 0
+		wounds=row[29] if row.size()>29 else 0.0
 		pos = row[0]
 		face = row[1]
 		hp = row[2]
@@ -310,6 +317,10 @@ var combo := 0
 var hits := 0
 var record := 0
 var kills := 0
+var wounds:=0.0
+func hero_stains()->Vector2:
+	return Vector2(0.58*sqrt(kills/(kills+40.0)),0.62*sqrt(wounds))
+
 var friends := ALLIES
 var routed := false
 var camp_lost := false
@@ -411,7 +422,7 @@ func _combo():
 		_rage_budget -= gain
 		rage = minf(100.0, rage + gain)
 
-func _damage(u: Unit, amount: float, impulse: Vector3, by_player: bool):
+func _damage(u: Unit, amount: float, impulse: Vector3, by_player: bool, source:Unit=null):
 	if u.hp <= 0:
 		return
 	if u == boss:
@@ -429,6 +440,10 @@ func _damage(u: Unit, amount: float, impulse: Vector3, by_player: bool):
 	# 友军能协助牵制，最后一击留给玩家。
 	var previous_hp:=u.hp
 	u.hp = maxf(0.0 if by_player or u.kind != 5 else 1.0, u.hp - amount)
+	if u.hp<previous_hp:
+		u.wounds=1.0-(1.0-u.wounds)*u.hp/previous_hp
+		if source and u.hp<=0:
+			source.takedowns+=1
 	if not blocked and u.hp<previous_hp and player.distance_squared_to(u.pos)<32*32:
 		effect.emit("blood",u.pos+Vector3.UP,impulse,1.6 if u.hp<=0 else (1.0 if by_player else 0.5))
 	if by_player:
@@ -484,7 +499,10 @@ func aura_color()->Color:
 func _wound(attacker:Unit,damage:float)->void:
 	if damage<=0:
 		return
+	wounds=minf(1.0,wounds+minf(damage,hp)/max_hp)
 	hp=maxf(0,hp-damage)
+	if hp<=0 and attacker:
+		attacker.takedowns+=1
 	blood_time=1.15
 	blood_seed+=1
 	var direction:=player-attacker.pos if attacker else -face
@@ -928,7 +946,7 @@ func _release(u: Unit, i: int, target: Unit):
 		return
 	if target:
 		if _connects(u,target.pos,reach) and campaign.terrain.clear_line(u.pos,target.pos):
-			_damage(target,u.force,u.face*4,false)
+			_damage(target,u.force,u.face*4,false,u)
 	elif u.kind != 4 and (_connects(u,player,reach) or (_dodge_time>0 and _connects(u,_dodge_origin,reach))):
 		_incoming(u, u.force + (phase*4 if u==boss else 0))
 	if u == boss and u.stun <= 0:
@@ -955,7 +973,7 @@ func _weapon_beat(u:Unit)->void:
 		if other.hp<=0 or (other.kind==4)==(u.kind==4):
 			continue
 		if _connects(u,other.pos,reach) and campaign.terrain.clear_line(u.pos,other.pos):
-			_damage(other,damage,u.face*5,false)
+			_damage(other,damage,u.face*5,false,u)
 			remaining-=1
 			if remaining==0:
 				break
@@ -991,9 +1009,6 @@ func _advance_unit(i:int,u:Unit,dt:float,contact:Squad=null):
 		if lost:
 			u.wind=0
 		if u.wind<=0:
-			var engaged:=u.sequence>0 and u.target>=0 and not lost and u.pos.distance_squared_to(units[u.target].pos)<4.0
-			if engaged and (ally or range_sq>2.25):
-				u.local_foe=u.target
 			if u.local_foe>=0 and units[u.local_foe].hp>0:
 				u.target=u.local_foe
 			elif u.melee or (not ally and range_sq<CONTACT_RANGE*CONTACT_RANGE):
@@ -1022,7 +1037,7 @@ func _advance_unit(i:int,u:Unit,dt:float,contact:Squad=null):
 		u.moving = true
 		if dist < 1.95 or (not target and _dodge_time > 0 and _dodge_origin.distance_squared_to(u.pos)<3.8):
 			if target:
-				_damage(target,38*(1.4 if u.elite else 1.0), u.face * 8, false)
+				_damage(target,38*(1.4 if u.elite else 1.0), u.face * 8, false,u)
 			else:
 				_incoming(u, u.force)
 			u.dash = 0
@@ -1036,7 +1051,9 @@ func _advance_unit(i:int,u:Unit,dt:float,contact:Squad=null):
 			_release(u,i,target)
 	else:
 		var heading:Vector3=campaign.terrain.waypoint(u.pos,aim) if u==boss and dist>4 and not campaign.duel else aim
-		u.face=(heading-u.pos).slide(Vector3.UP).normalized()
+		var direction:=(heading-u.pos).slide(Vector3.UP)
+		if direction.length_squared()>0.01:
+			u.face=direction.normalized()
 		var reach:float=REACH[u.profile]
 		if (u==boss or u.officer!="") and u.weapon<Move.Weapon.HALBERD and u.wait<=0:
 			var move:=u.next_move()
@@ -1053,14 +1070,20 @@ func _advance_unit(i:int,u:Unit,dt:float,contact:Squad=null):
 				gap = 2.9
 			elif u.weapon==Move.Weapon.BOW:
 				gap = 12
-			if dist > gap+0.09:
+			elif u.officer=="" and u.kind!=3:
+				# Stop outside the separation radius, but always within striking distance.
+				var spacing:=u.radius+0.16+(target.radius+0.16 if target else 0.63)
+				gap=minf(reach-0.08,maxf(gap,spacing+0.06))
+			var resume:=minf(reach-0.02,gap+0.18) if target or not ally else gap+0.18
+			if dist>resume and dist>gap:
 				var pace: float = SPEED[u.kind]
 				if far and target == null:
 					pace = 0.40 + (i % 5)*0.17
 				if u.kind == 5 and dist > 24:
 					pace = 0.38
+				var old:=u.pos
 				u.pos=_travel(u.pos,u.pos+u.face*minf(dist-gap,dt*pace*campaign.terrain.pace(u.pos,u.face)),minf(u.radius,0.72),u)
-				u.moving = true
+				u.moving = u.pos.distance_squared_to(old)>dt*dt*0.16
 	if (u.wind>0 or u.dash>0) and u.target < 0 and not ally:
 		threats.append(u)
 
@@ -1110,7 +1133,7 @@ func _separate(u:Unit,index:int,dt:float)->void:
 				if d<gap*gap:
 					var dist:=sqrt(d)
 					var axis:=delta/dist if dist>0.0001 else Vector3.RIGHT.rotated(Vector3.UP,index*2.4)
-					var force:=axis*minf((gap-dist)*0.48,dt*5.5)
+					var force:=axis*minf(maxf(0,gap-dist-0.015)*0.32,dt*4.0)
 					if not u.braced:
 						u.push+=force
 					if not other.braced:
@@ -1135,6 +1158,13 @@ func _contacts(dt:float)->void:
 			if u.hp>0 and u.launch<=0 and u.dash<=0:
 				_separate(u,index,dt)
 	for u in _active:
+		# Keep a live contact across grid updates unless a much closer threat intervenes.
+		if u.target>=0 and u.kind!=3 and (u.kind!=2 or u.melee):
+			var previous:=units[u.target]
+			var d:=previous.pos.distance_squared_to(u.pos)
+			if previous.hp>0 and previous.launch<=0 and d<2.55*2.55 and d<u.closest*(1.55 if u.sequence>0 else 1.15) and campaign.terrain.contact_open(u.pos,previous.pos):
+				u.local_foe=u.target
+				u.closest=d
 		if u.kind==2:
 			if u.local_foe<0:
 				_guard_target(u,true)
@@ -1917,7 +1947,7 @@ func _army(dt:float,update_troops:=true)->void:
 		elif a[4] >= 0:
 			var target := units[a[4]]
 			if target.pos.distance_squared_to(at) < 1.3:
-				_damage(target, 8, a[1] * 0.15, false)
+				_damage(target, 8, a[1] * 0.15, false,units[a[3]])
 				a[2] = 0
 		elif at.distance_squared_to(player) < 1.3 or (_dodge_time > 0 and at.distance_squared_to(_dodge_origin)<1.3):
 			_incoming(units[a[3]],units[a[3]].force)
@@ -2019,6 +2049,7 @@ const FIELDS = ["player", "face", "hp", "rage", "kills", "record", "friends", "r
 
 func snapshot() -> Dictionary:
 	var data := {"units": [], "rng": _rng.state,"campaign":campaign.snapshot(),"build":build.loadout}
+	data.wounds=wounds
 	data.motion=[run_time,wind_shell,jumping,air_used,form,plunge_height,burst_time]
 	data.airborne=airborne
 	data.flight=flight
@@ -2054,6 +2085,7 @@ func restore(data: Dictionary):
 	max_hp += 115 * (int(data.forge == 1) - int(forge == 1))
 	for field in FIELDS:
 		set(field, data[field])
+	wounds=data.get("wounds",clampf(1.0-hp/max_hp,0,1))
 	var motion:Array=data.get("motion",[0,0,0,false,"",0,0])
 	run_time=motion[0]
 	wind_shell=motion[1]
