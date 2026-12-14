@@ -72,7 +72,24 @@ func _wall(b:Battle)->void:
 			var finish:=shield.pos-Vector3.RIGHT*3*s
 			check(b._travel(start,finish,0.52,unit).x*s>1.2,"双方和玩家不能穿盾")
 	shield.braced=false
-	check(b._travel(shield.pos+Vector3.LEFT*3,shield.pos+Vector3.RIGHT*3,0.52).x<0,"散阵盾兵仍挡路")
+	var start:=shield.pos+Vector3.LEFT*3
+	var end:=shield.pos+Vector3.RIGHT*3
+	check(b._travel(start,end,0.52,b.units[1]).x<0,"散阵盾兵仍阻挡其他士兵")
+	check(b._travel(start,end,0.52).x>2.9,"玩家能穿过散阵盾兵")
+	b.player=shield.pos+Vector3.LEFT
+	b._crowd.fill(-1)
+	b._separate(shield,0,0.016)
+	var pace:=b._crowd_pace(Vector3.RIGHT)
+	check(pace>0.4 and pace<1 and b._crowd_pace(Vector3.LEFT)==1,"挤入减速，退出无阻")
+	for i in [1,2,3]:
+		var soldier:=b.units[i]
+		soldier.kind=0
+		soldier.pos=shield.pos+Vector3.BACK*(i-2)*0.5
+		b._separate(soldier,i,0.016)
+	check(is_equal_approx(b._crowd_pace(Vector3.RIGHT),0.4),"密集敌兵仍能挤过")
+	for u in b._active:
+		u.kind=4
+	check(b._crowd_pace(Vector3.RIGHT)==1,"友军不减速")
 	shield.hp=0
 	check(b._travel(shield.pos+Vector3.LEFT*3,shield.pos+Vector3.RIGHT*3,0.52).x>2.9,"破阵后恢复通行")
 

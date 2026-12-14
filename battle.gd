@@ -753,7 +753,7 @@ func _control(dt: float, move: Vector3, held: Dictionary, tapped: Dictionary):
 		desired *= 0.23
 	speed = speed.lerp(desired, 1 - exp(-dt * 21))
 	var previous:=player
-	player = _travel(player,player + speed*dt*campaign.terrain.pace(player,speed.normalized()),0.52)
+	player = _travel(player,player + speed*dt*_crowd_pace(speed)*campaign.terrain.pace(player,speed.normalized()),0.52)
 	if running and (player-previous).slide(Vector3.UP).length()>dt*0.6:
 		if run_time<1 and run_time+dt>=0.99999:
 			wind_shell=0.56
@@ -766,6 +766,30 @@ func _control(dt: float, move: Vector3, held: Dictionary, tapped: Dictionary):
 
 # 按盾兵所在的相邻网格登记碰撞，双方走相同的连续位移判定。
 var _shield_cells:Dictionary={}
+# 只对迎面挤入人群的地面移动施加阻力，脱离人群时不拖脚。
+func _crowd_pace(velocity:Vector3)->float:
+	if _active.is_empty() or velocity.is_zero_approx() or air_height>1.2:
+		return 1.0
+	var direction:=velocity.normalized()
+	var cell:=_cell_id(player)
+	var drag:=0.0
+	for offset:int in AROUND:
+		var k:=_crowd[cell+offset]
+		while k>=0:
+			var u:=units[k]
+			k=u.next
+			if u.kind==4 or u.braced or u.hp<=0 or u.launch>0 or u.officer!="":
+				continue
+			var delta:=u.pos-player
+			var ahead:=direction.dot(delta)
+			if ahead<=0 or delta.length_squared()>4.0:
+				continue
+			var distance:=delta.length()
+			drag+=0.32*(1.0-smoothstep(0.9,1.85,distance))*ahead/distance
+			if drag>=0.6:
+				return 0.4
+	return 1.0-drag
+
 func _blocks_path(u:Unit)->bool:
 	return u.hp>0 and (u.braced or (u.kind==1 and u.launch<=0 and u.stun<=0))
 
@@ -790,6 +814,8 @@ func _travel(origin:Vector3,goal:Vector3,radius:float,mover:Unit=null)->Vector3:
 	var cell:=_cell_id(origin)
 	if _shield_cells.has(cell):
 		for shield:Unit in _shield_cells[cell]:
+			if mover==null and not shield.braced and shield.kind!=4:
+				continue
 			if shield==mover or not _blocks_path(shield) or absf(origin.y-shield.pos.y)>1.6:
 				continue
 			var away:=(origin-shield.pos).slide(Vector3.UP)
@@ -1123,7 +1149,9 @@ func _contacts(dt:float)->void:
 		var p:=u.pos+u.push.limit_length(dt*6.0)
 		if p.distance_squared_to(player)<gap*gap and action!="dodge":
 			var offset:=(p-player).slide(Vector3.UP)
-			p=player+(offset.normalized() if offset.length_squared()>0.0001 else -face)*gap
+			var target:=player+(offset.normalized() if offset.length_squared()>0.0001 else -face)*gap
+			# 避免把正前方的散兵一直推着走。
+			p=target if u.kind==4 or u.officer!="" else p.move_toward(target,dt*2.0)
 		if p!=u.pos:
 			u.pos=_travel(u.pos,p,u.body,u)
 	if escort.nearby:
