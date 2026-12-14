@@ -236,8 +236,8 @@ var _rally_in:=0.0
 var airborne:=0.0
 var flight:=Vector3.ZERO
 const JUMP_TIME:=0.84
-const FREEZE:=0.38
-const BURST_SHOT:=1.91
+const FREEZE:=0.65
+const BURST_SHOT:=FREEZE+1.53
 var burst_time:=0.0
 var run_time:=0.0
 var wind_shell:=0.0
@@ -1878,7 +1878,7 @@ func advance(real_dt:float,move:Vector3,held:Dictionary,tapped:Dictionary,update
 	_stop -= real_dt
 	time_scale = 0.045 if _stop > 0 else (lerpf(1,_slow_scale,smoothstep(0,0.09,_slow)) if _slow > 0 else 1.0)
 	if burst_time>0:
-		time_scale*=smoothstep(FREEZE,1.02,burst_time)
+		time_scale*=smoothstep(FREEZE,FREEZE+0.64,burst_time)
 	if celebration>0:
 		time_scale=minf(time_scale,lerpf(1,0.32,smoothstep(0,0.65,celebration)))
 	var dt := real_dt*time_scale

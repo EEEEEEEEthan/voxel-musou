@@ -554,7 +554,7 @@ func _capture_shot(b)->void:
 	draw_set_transform(Vector2.ZERO)
 	mid("此阵地，被我占领了！",size.x*0.5,size.y*0.87,25,WHITE,5)
 func _hud():
-	if game.b.burst_time>0 and game.b.burst_time<0.76:
+	if game.b.burst_time>0 and game.b.burst_time<game.b.FREEZE+0.38:
 		return
 	var g = game
 	var b = g.b

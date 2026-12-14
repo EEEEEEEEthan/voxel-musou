@@ -151,8 +151,8 @@ func follow(b: Battle, dt: float):
 # 运镜走实时时钟，保留玩家的移动轴和原始机位。
 func _burst(b:Battle,dt:float,normal:Vector3,look:Vector3)->void:
 	var t:=b.burst_time
-	var reveal:=smoothstep(b.FREEZE,1.08,t)
-	var back:=smoothstep(1.34,b.BURST_SHOT,t)
+	var reveal:=smoothstep(b.FREEZE,b.FREEZE+0.70,t)
+	var back:=smoothstep(b.FREEZE+0.96,b.BURST_SHOT,t)
 	var front:=b.face.slide(Vector3.UP).normalized()
 	if front.is_zero_approx():
 		front=Vector3.FORWARD
@@ -162,7 +162,7 @@ func _burst(b:Battle,dt:float,normal:Vector3,look:Vector3)->void:
 	var axis:=Vector3.BACK.rotated(Vector3.UP,lerp_angle(angle,goal_angle,reveal))
 	var focus:=b.player+Vector3.UP*lerpf(1.91,0.72,reveal)
 	var radius:=Battle.Move.new(b.hero,"musou",0).radius+b.build.radius("musou")+(2.0 if b.level>=3 else 0.0)
-	var reach:=lerpf(1.48-0.22*smoothstep(0,b.FREEZE,t),radius*0.89,reveal)
+	var reach:=lerpf(1.90-0.22*smoothstep(0,b.FREEZE,t),radius*0.89,reveal)
 	var shot:=focus+axis*reach+Vector3.UP*lerpf(-0.09,radius*1.48,reveal)
 	fov=lerpf(lerpf(38,72,reveal),fov,back)
 	_tracking=false

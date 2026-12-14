@@ -110,10 +110,13 @@ func _camera(b:Battle)->void:
 	cam.follow(b,0.016)
 	var front:=cam.position
 	var frozen:=b.elapsed
-	check((front-b.player).dot(b.face)>1 and cam.fov<40,"无双正面特写")
+	check((front-b.player).dot(b.face)>1.75 and cam.fov<40,"无双正面特写")
 	b.advance(0.2,Vector3.ZERO,{}, {})
 	cam.follow(b,0.2)
 	check(b.elapsed==frozen and b.progress==0 and cam.position.distance_to(front)>0.05,"暂停时仅镜头移动")
+	b.advance(0.27,Vector3.ZERO,{}, {})
+	cam.follow(b,0.27)
+	check(b.elapsed==frozen and (cam.position-b.player).dot(b.face)>1.6,"延长正脸特写并保留距离")
 	b.advance(0.32,Vector3.ZERO,{}, {})
 	check(b.time_scale>0 and b.time_scale<1,"渐进恢复时间")
 	for tick in 40:
