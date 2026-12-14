@@ -87,12 +87,21 @@ func _part(parent: Node3D, label: String, maker: Callable, side := 0) -> MeshIns
 const STAIN_SHADER=preload("res://stains.gdshader")
 var _stain_materials:Array[ShaderMaterial]=[]
 var _marks:=Vector3.ZERO
+var _retain_blood:=false
 
-func set_stains(amount:Vector2,pattern:int)->void:
+static func blood_pass(crowd:bool,head:=false)->ShaderMaterial:
+	var mat:=ShaderMaterial.new()
+	mat.shader=preload("res://blood_overlay.gdshader")
+	mat.render_priority=-81
+	mat.set_shader_parameter("crowd",crowd)
+	mat.set_shader_parameter("head",head)
+	return mat
+
+func set_stains(amount:Vector2,pattern:int,retain:=false)->void:
 	if amount==Vector2.ZERO and _stain_materials.is_empty():
 		return
 	var marks:=Vector3(amount.x,amount.y,(pattern%127)/127.0)
-	if marks==_marks:
+	if marks==_marks and retain==_retain_blood:
 		return
 	if _stain_materials.is_empty():
 		for is_head in [false,true]:
@@ -104,6 +113,13 @@ func set_stains(amount:Vector2,pattern:int)->void:
 			part.material_override=_stain_materials[int(part==_head)]
 	for mat in _stain_materials:
 		mat.set_shader_parameter("marks",marks)
+		if retain and not mat.next_pass:
+			mat.next_pass=blood_pass(false,mat==_stain_materials[1])
+		elif not retain:
+			mat.next_pass=null
+		if mat.next_pass:
+			(mat.next_pass as ShaderMaterial).set_shader_parameter("marks",marks)
+	_retain_blood=retain
 	_marks=marks
 
 var appearance:=0

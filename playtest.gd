@@ -72,6 +72,7 @@ func run_rules(g):
 	b.guard_time = 0.8
 	b._incoming(b.units[1],15)
 	check(b.hp == b.max_hp,"持续格挡")
+	b.units[3].officer="敌将"
 	b.units[3].pos = b.player + Vector3.FORWARD*4
 	b.advance(0.016,Vector3.ZERO,{},{"lock":true})
 	check(b.lock >= 0,"索敌")

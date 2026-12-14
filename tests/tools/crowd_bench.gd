@@ -19,7 +19,8 @@ func _ready()->void:
 	live="live" in OS.get_cmdline_user_args()
 	game.data.high="high" in OS.get_cmdline_user_args()
 	game._build(game.mission,game.general)
-	game.field.quality(game.data.high)
+	if not game.headless:
+		game.field.quality(game.data.high)
 	game.screen="battle"
 	game._save_timer=INF
 	var b:=game.b as Battle

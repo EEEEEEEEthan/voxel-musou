@@ -22,6 +22,7 @@ var _rng := RandomNumberGenerator.new()
 var _ground: Image
 var _shade: Image
 var _wind: ShaderMaterial
+var _danger:=0.0
 var _light_quad:MeshInstance3D
 var _light_pass:ShaderMaterial
 var _sun_direction:Vector3
@@ -76,7 +77,7 @@ func tick(t:float,_delta:float,b=null)->void:
 		_wind.set_shader_parameter("clock", t)
 	if b!=null:
 		_objectives.sync(b,t)
-		_update_light(b)
+		_update_light(b,_delta)
 		var opened:int=b.campaign.terrain.opened
 		if _terrain.opened!=opened:
 			_terrain.opened=opened
@@ -90,8 +91,11 @@ func tick(t:float,_delta:float,b=null)->void:
 				_meshes[Batch.GATE].visible=opened==0
 
 
-func _update_light(b)->void:
-	_light_quad.visible=_sun.shadow_enabled or b.burst_time>0
+func _update_light(b,delta:float)->void:
+	var health:=float(b.hp)/maxf(1,b.max_hp)
+	_danger=move_toward(_danger,1.0-smoothstep(0.06,0.32,health),delta*2.8)
+	_light_pass.set_shader_parameter("danger",_danger)
+	_light_quad.visible=_sun.shadow_enabled or b.burst_time>0 or _danger>0
 	if not _light_quad.visible:
 		return
 	var camera:=get_viewport().get_camera_3d()
@@ -157,7 +161,10 @@ func _lighting(high_shadows:bool)->void:
 	env.sky.radiance_size = Sky.RADIANCE_SIZE_32
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color=[Color("efddff"),Color("c0d7ff"),Color("ffe9da"),Color("ffd2e4")][_stage]
-	env.ambient_light_energy=0.54
+	env.ambient_light_energy=0.46
+	env.adjustment_enabled=true
+	env.adjustment_saturation=0.78
+	env.adjustment_contrast=1.055
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
@@ -175,7 +182,10 @@ func _lighting(high_shadows:bool)->void:
 	sun.light_color=[Color("ffe1b1"),Color("c1eaff"),Color("ffdda0"),Color("ffcb88")][_stage]
 	sun.light_energy=[1.26,1.1,1.3,1.32][_stage]
 	sun.shadow_enabled=high_shadows
-	sun.directional_shadow_max_distance=52.0
+	sun.directional_shadow_mode=DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_split_1=0.34
+	sun.directional_shadow_max_distance=46.0
+	sun.directional_shadow_blend_splits=true
 	sun.shadow_bias=0.07
 	_root.add_child(sun)
 	sun.look_at(-Vector3(signf(sun_dir.x), 0.82, -0.68), Vector3.UP)

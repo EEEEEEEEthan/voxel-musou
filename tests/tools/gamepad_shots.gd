@@ -29,6 +29,7 @@ func _ready()->void:
 	game.screen="battle"
 	game.b.rage=100
 	var target=game.b.units[2]
+	target.officer="敌将"
 	target.hp=maxi(1,int(target.hp))
 	target.pos=game.b.player+Vector3.FORWARD*4.5
 	game.b.lock=2

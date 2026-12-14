@@ -58,22 +58,23 @@ var _pike:=0
 var _gold:MultiMesh
 var _lit:=0
 
-# 贴着武器的发光体从根部长到尖端，外层为较淡的光晕。
-func _charge_light(frame:Transform3D,root:Vector3,tip:Vector3,width:float,depth:float,amount:float)->void:
-	if amount<=0 or _lit+2>_gold.instance_count:
+# 聚气束在一次蓄力内由外向胸口收拢，所有士兵共用一个批次。
+func _gather(center:Vector3,phase:float,seed_id:int)->void:
+	var beams:=9 if high else 5
+	if _lit+beams>_gold.instance_count:
 		return
-	var axis:=tip-root
-	var length:=axis.length()*amount
-	var tilt:=Basis(Vector3.BACK,atan2(-axis.x,axis.y))
-	var mid:=root+axis*(amount*0.5)
-	for halo in [false,true]:
-		var pad:=0.105 if halo else 0.0
-		var shape:=tilt.scaled_local(Vector3(width+pad,length+pad,depth+pad))
-		_gold.set_instance_transform(_lit,frame*Transform3D(shape,mid))
-		_gold.set_instance_color(_lit,Color(1,0.68,0.025,0.19 if halo else 0.94))
+	for n in beams:
+		var f:=clampf((phase-0.17*float(n%3))*1.52,0,1)
+		var angle:=seed_id*2.4+n*TAU/beams+f*0.85
+		var dir:=Vector3(cos(angle),-0.55+0.34*(n%5),sin(angle)).normalized()
+		var extent:=sin(PI*f)
+		var pos:=center+dir*lerpf(2.12,0.25,f*f)
+		var frame:=Basis.looking_at(dir).scaled_local(Vector3(0.05,0.05,0.10+0.56*extent))
+		_gold.set_instance_transform(_lit,Transform3D(frame,pos))
+		_gold.set_instance_color(_lit,Color(1,0.72,0.17,extent*0.92))
 		_lit+=1
 
-func _swing_pose(u:Battle.Unit,body:Transform3D,team:int,n:int)->void:
+func _swing_pose(u:Battle.Unit,body:Transform3D,team:int,n:int,charge:float)->void:
 	var wind:=1.0-u.wind/maxf(0.01,u.telegraph) if u.wind>0 else 1.0
 	var recover:=1.0-u.recovery/Battle.RECOVERY if u.wind<=0 else 0.0
 	var load:=smoothstep(0,0.55,wind)
@@ -106,15 +107,12 @@ func _swing_pose(u:Battle.Unit,body:Transform3D,team:int,n:int)->void:
 	var prop:=body*Transform3D(blade,arm*hand-blade*hand)
 	_arms[team].set_instance_transform(n,body*arm)
 	_props[team].set_instance_transform(n,prop)
-	if heavy and u.wind>0:
-		var fill:=smoothstep(0,0.70,wind)
-		match u.profile:
-			1:_charge_light(body,Vector3(0.286,0.45,-0.61),Vector3(0.286,1.58,-0.61),0.75,0.23,fill)
-			4:_charge_light(prop,Vector3(-0.33,0.22,-0.323),Vector3(-0.53,2.34,-0.323),0.128,0.12,fill)
-			0:_charge_light(prop,Vector3(-0.4,1.16,-0.329),Vector3(-0.58,1.92,-0.329),0.205,0.12,fill)
-
+	var glow:=Color(0,0,0,charge)
+	_arms[team].set_instance_custom_data(n,glow)
+	_props[team].set_instance_custom_data(n,glow)
 
 var _troop_stains:=ShaderMaterial.new()
+var _retain_blood:=false
 func _troop(mesh:Mesh,capacity:int)->MultiMesh:
 	return _batch(mesh,capacity,true,true)
 
@@ -126,6 +124,10 @@ func _batch(mesh: Mesh, capacity: int, colors := false, stained:=false) -> Multi
 	m.use_custom_data=stained
 	m.instance_count = capacity
 	m.visible_instance_count = 0
+	if stained:
+		# Compatibility renderer multiplies vertex colors by the instance tint.
+		for i in capacity:
+			m.set_instance_color(i,Color.WHITE)
 	var node := MultiMeshInstance3D.new()
 	node.multimesh = m
 	if stained:
@@ -170,10 +172,10 @@ func build(b: Battle):
 	gold.emission_energy_multiplier=2.2
 	var light_box:=BoxMesh.new()
 	light_box.material=gold
-	_gold=_batch(light_box,Battle.UNIT_CAP*2,true)
+	_gold=_batch(light_box,1152,true)
 	for team in 4:
-		_arms.append(_batch(Actors.swing_arm(team in [1,2]),Battle.UNIT_CAP))
-		_props.append(_batch(Actors.swing_prop(team>0,team==2),Battle.UNIT_CAP))
+		_arms.append(_troop(Actors.swing_arm(team in [1,2]),Battle.UNIT_CAP))
+		_props.append(_troop(Actors.swing_prop(team>0,team==2),Battle.UNIT_CAP))
 	for elite:bool in [false,true]:
 		for kind:int in [0,1,4,4]:
 			var guard:bool=(models.size()-_swing)%4==3
@@ -203,7 +205,13 @@ func build(b: Battle):
 	glowing.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	cube.material = glowing
 	particles = _batch(cube, 700, true)
-	blood=_batch(cube,BLOOD_CAP,true)
+	# 在调色之后叠加世界血迹，保留深红色，仍参与深度测试。
+	var blood_box:=BoxMesh.new()
+	var red:=glowing.duplicate() as StandardMaterial3D
+	red.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	red.render_priority=-80
+	blood_box.material=red
+	blood=_batch(blood_box,BLOOD_CAP,true)
 	var cloth:=BoxMesh.new()
 	var fabric:=StandardMaterial3D.new()
 	fabric.vertex_color_use_as_albedo=true
@@ -304,13 +312,13 @@ func _actor_shadow(p: Vector3, i: int, size: float):
 
 func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time := 0.0):
 	var b := sim
-	var charge:=smoothstep(0,0.4,b.burst_time)*(1.0-smoothstep(b.FREEZE+0.4,b.FREEZE+1.3,b.burst_time))
-	_flare.visible=high and not menu and (charge>0 or b.strike>0)
+	var burst_charge:=smoothstep(0,0.4,b.burst_time)*(1.0-smoothstep(b.FREEZE+0.4,b.FREEZE+1.3,b.burst_time))
+	_flare.visible=high and not menu and (burst_charge>0 or b.strike>0)
 	if _flare.visible:
 		var spread:=smoothstep(b.FREEZE,b.FREEZE+0.5,b.burst_time)
 		_flare.position=b.player+Vector3.UP*(1.45+b.air_height)+b.face*(1.2-spread)
 		_flare.omni_range=3.8+spread*12
-		_flare.light_energy=0.55*b.strike+charge*(0.38+spread*1.3)
+		_flare.light_energy=0.55*b.strike+burst_charge*(0.38+spread*1.3)
 	if not menu and b.result == "":
 		dt *= b.time_scale
 		_feet += dt
@@ -324,7 +332,11 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 	var delta:=(b.player-hero.position).slide(Vector3.UP)
 	var walking:=not menu and b.result=="" and b.airborne<=0 and dt>0 and delta.length_squared()<9
 	running=clampf(delta.slide(Vector3.UP).length()/maxf(dt*1.5,0.001),0,1) if walking else 0.0
-	hero.set_stains(b.hero_stains(),b.hero+7)
+	var retain:=b.hp<b.max_hp*0.32
+	if retain!=_retain_blood:
+		_retain_blood=retain
+		_troop_stains.next_pass=Actors.blood_pass(true) if retain else null
+	hero.set_stains(b.hero_stains(),b.hero+7,retain)
 	hero.position=b.player+Vector3.UP*b.air_height
 	var yaw:=atan2(-b.face.x,-b.face.z)
 	hero.rotation=Vector3(0,yaw if menu or b.burst_time>0 else lerp_angle(hero.rotation.y,yaw,1-exp(-25*dt)),0)
@@ -353,7 +365,7 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 	var boss := b.boss
 	if enemy._kind!=Battle.Move.RIG[boss.weapon]:
 		enemy.build(Battle.Move.RIG[boss.weapon],3)
-	enemy.set_stains(boss.stains(),abs(b.campaign.boss_name.hash()))
+	enemy.set_stains(boss.stains(),abs(b.campaign.boss_name.hash()),retain)
 	enemy.visible = boss.hp > 0 or boss.fall > 0
 	var boss_delta:=boss.pos-enemy.position
 	enemy.position = boss.pos+Vector3.UP*boss.leap()
@@ -452,6 +464,17 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 		var p := u.pos
 		var foot := p
 		var basis := Basis(Vector3.UP, _yaw(u,dt))
+		var charge:=0.0
+		if u.hp>0 and u.stun<=0 and (u.troop_heavy() or kind==3):
+			var buildup:=0.0
+			if kind==3 and riders.has(index-1):
+				buildup=riders[index-1]
+			elif u.wind>0:
+				buildup=1.0-u.wind/u.telegraph
+			if buildup>0:
+				charge=0.22+0.78*smoothstep(0,0.75,buildup)
+				if d2<28*28 and buildup<1:
+					_gather(p+Vector3.UP*(1.62 if kind==3 else 1.0),buildup,index)
 		var phase := t * 11 + index * 7.3
 		u.gait=move_toward(u.gait,1.0 if u.moving and u.wind<=0 and u.recovery<=0 and u.stun<=0 else 0.0,dt*8)
 		if u.hp <= 0:
@@ -486,7 +509,7 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 				basis=Basis(Vector3.UP,u.visual_yaw)*Basis(Vector3.RIGHT,(0.12*tension-0.46*drive)*weight)
 				if u.profile==0:
 					p.y+=4*drive*(1-drive)*1.28
-			_swing_pose(u,Transform3D(basis.scaled_local(Vector3.ONE*(1.02 if u.elite else 0.91)),p),team,swings[team])
+			_swing_pose(u,Transform3D(basis.scaled_local(Vector3.ONE*(1.02 if u.elite else 0.91)),p),team,swings[team],charge)
 			swings[team]+=1
 		elif u.wind > 0:
 			var tension := 1-u.wind/maxf(0.01,u.telegraph)
@@ -504,16 +527,9 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 			if id < 5:
 				basis = basis * Basis(Vector3.FORWARD,sin(phase)*0.075*u.gait)
 		var stature:=1.02 if u.elite else 0.91
-		if kind==3 and u.hp>0 and u.stun<=0 and (u.wind>0 or riders.has(index-1)):
-			var amount:float=riders.get(index-1,1-u.wind/maxf(0.01,u.telegraph))
-			var grip:=Vector3(-0.391,1.454,-0.343)
-			var tilt:=Basis(Vector3.RIGHT,Actors.READY_RIDER)
-			var lance:=Transform3D(basis.scaled_local(Vector3.ONE*stature),p)*Transform3D(tilt,grip-tilt*grip)
-			_charge_light(lance,Vector3(-0.33,0.74,-0.323),Vector3(-0.53,2.86,-0.323),0.13,0.12,amount)
 		if models[id].use_custom_data:
 			var wear:=u.stains() if d2<42*42 else Vector2.ZERO
-			models[id].set_instance_color(count[id],Color.WHITE)
-			models[id].set_instance_custom_data(count[id],Color(wear.x,wear.y,(index%127)/127.0))
+			models[id].set_instance_custom_data(count[id],Color(wear.x,wear.y,(index%127)/127.0,charge))
 		models[id].set_instance_transform(count[id],Transform3D(basis.scaled_local(Vector3.ONE*stature),p))
 		count[id] += 1
 		if d2<(58*58 if high else 20*20):
@@ -538,7 +554,7 @@ func _draw_officer(u:Battle.Unit,t:float,dt:float)->void:
 		model.build(Battle.Move.RIG[u.weapon],0 if u.kind==4 else 3)
 		_officers[u.officer]=model
 	var actor:Node3D=_officers[u.officer]
-	actor.set_stains(u.stains(),abs(u.officer.hash()))
+	actor.set_stains(u.stains(),abs(u.officer.hash()),_retain_blood)
 	actor.visible=true
 	actor.travel(u.pos-actor.position)
 	actor.position=u.pos+Vector3.UP*(u.launch_height() if u.launch>0 else u.leap())

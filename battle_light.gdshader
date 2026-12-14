@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode unshaded, fog_disabled, cull_disabled, depth_test_disabled, depth_draw_never;
 
 uniform sampler2D depth_map : hint_depth_texture, repeat_disable, filter_nearest;
+uniform sampler2D scene : hint_screen_texture, repeat_disable, filter_nearest;
+uniform float danger;
 uniform vec2 sun_uv;
 uniform vec3 sunlight : source_color;
 uniform vec3 aura : source_color;
@@ -38,13 +40,13 @@ void fragment() {
 		if (range_fade > 0.0) {
 			// Jitter the taps along each shaft to break up repeated silhouettes.
 			float jitter = fract(52.982 * fract(dot(FRAGCOORD.xy,vec2(0.06711,0.00584))));
-			for (int i=0; i<12; i++) {
-				float t = (float(i)+jitter)/12.0;
+			for (int i=0; i<6; i++) {
+				float t = (float(i)+jitter)/6.0;
 				vec2 q = uv+toward*t*0.88;
 				if (q.y<0.0 || q.y>1.0 || q.x<0.0 || q.x>1.0) { break; }
 				rays += (1.0-step(0.00001,depth_at(q))) * (1.0-t*0.65);
 			}
-			rays *= range_fade * 0.036;
+			rays *= range_fade * 0.056;
 		}
 	}
 	float vignette = smoothstep(0.32,1.05,radius)*(0.11+burst*0.44);
@@ -56,8 +58,17 @@ void fragment() {
 		streaks = smoothstep(0.25,0.85,radius)*smoothstep(0.77,1.0,hash)
 		        * smoothstep(0.25,1.0,trail)*burst*0.8;
 	}
-	float dark = ink+vignette;
-	float opacity = dark+rays+streaks;
-	ALBEDO = (vec3(0.048,0.028,0.096)*dark+sunlight*rays+aura*streaks)/max(0.001,opacity);
-	ALPHA = min(0.88,opacity);
+	vec3 color = textureLod(scene,uv,0.0).rgb;
+	float value = dot(color,vec3(0.2126,0.7152,0.0722));
+	// Cool shadows and warm highlights. Blood is composited separately after grading.
+	color *= mix(vec3(0.90,0.98,1.07),vec3(1.045,1.015,0.95),smoothstep(0.13,0.83,value));
+	color *= 1.0-ink-vignette;
+	color += sunlight*rays + aura*streaks;
+	if (danger>0.0) {
+		float grey = dot(color,vec3(0.2126,0.7152,0.0722));
+		color = mix(color,vec3(grey),danger*0.97);
+		color *= 1.0-0.22*danger*smoothstep(0.31,0.91,radius);
+	}
+	ALBEDO = color;
+	ALPHA = 1.0;
 }

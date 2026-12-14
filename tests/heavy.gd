@@ -90,7 +90,11 @@ func _ready()->void:
 	camera.position=origin+Vector3(0,3,6)
 	camera.look_at(origin+Vector3.FORWARD*4)
 	renderer.draw_army(0,0.016,camera)
-	check(renderer._gold.visible_instance_count==8,"四名步兵的蓄力光与光晕")
+	check(renderer._gold.visible_instance_count==36,"四名步兵各九束聚气光")
+	for i in 4:
+		b.units[i].wind=0
+	renderer.draw_army(1,0.016,camera)
+	check(renderer._gold.visible_instance_count==0,"出招后聚气光消失")
 	print("重击与破防测试，失败 ",failures)
 	await get_tree().process_frame
 	get_tree().current_scene.quit_game(1 if failures else 0)

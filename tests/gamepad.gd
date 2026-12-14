@@ -149,10 +149,32 @@ func _battle_actions()->void:
 	check(b.action=="musou","手柄无双")
 	for i in 50:
 		game._process(0.05)
-	b.units[2].pos=b.player+Vector3.FORWARD*3
+	_boot_battle()
+	b=game.b
+	b.detachments.update(b)
+	for unit in b.units:
+		if unit.officer!="" and unit.kind!=4:
+			unit.pos=b.player+Vector3.FORWARD*55
+	b.units[2].pos=b.player+Vector3.FORWARD*2
+	b.units[2].promote()
 	tap(JOY_BUTTON_RIGHT_STICK)
 	game._process(0.016)
-	check(b.lock>=0,"R3 锁定")
+	check(b.lock==-1,"不能锁定普通兵或伍长")
+	b.units[3].officer="敌将"
+	b.units[3].pos=b.player+Vector3.FORWARD*6
+	tap(JOY_BUTTON_RIGHT_STICK)
+	game._process(0.016)
+	check(b.lock==3,"越过近处小兵锁定将领")
+	joy_axis(JOY_AXIS_TRIGGER_LEFT,1.0)
+	game._process(0.016)
+	check(b.action=="guard" and b.lock==3,"按住防御保持锁定")
+	b.units[3].pos=b.player+Vector3.FORWARD*37
+	game._process(0.016)
+	check(b.lock==3,"防御期间不因距离短暂拉开清锁")
+	b.units[3].pos=b.player+Vector3.FORWARD*6
+	joy_axis(JOY_AXIS_TRIGGER_LEFT,0)
+	game._process(0.016)
+	check(b.lock==3,"松开防御保持锁定")
 	tap(JOY_BUTTON_RIGHT_STICK)
 	game._process(0.016)
 	check(b.lock==-1,"R3 再次按下解除锁定")

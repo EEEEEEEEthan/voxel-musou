@@ -631,8 +631,10 @@ func attack_parry(attacker: Unit):
 	shake = 0.8
 	effect.emit("parry", player, face, 4)
 	if attacker:
-		face = (attacker.pos-player).slide(Vector3.UP).normalized()
-		_damage(attacker, 125, face * 12, true)
+		var repel:=(attacker.pos-player).slide(Vector3.UP).normalized()
+		if lock<0:
+			face=repel
+		_damage(attacker,125,repel*12,true)
 
 func _player_damage(u:Unit,power:float)->float:
 	if u==boss or u.officer!="":
@@ -751,26 +753,27 @@ func _begin(mode: String, seconds: float):
 	progress = 0
 	duration = seconds
 
+func _lockable(u:Unit)->bool:
+	return u.hp>0 and (u==boss or (not campaign.duel and u.kind!=4 and u.officer!=""))
+
 func _nearest() -> int:
-	var best := 29.0 * 29.0
-	var index := -1
+	var best:=29.0*29.0
+	var index:=-1
 	for i in units.size():
-		var u := units[i]
-		if u.hp <= 0 or u.kind == 4 or (campaign.duel and u != boss):
+		var u:=units[i]
+		if not _lockable(u):
 			continue
-		var dist := u.pos.distance_squared_to(player)
-		if u.officer!="" and dist<29*29:
-			dist*=0.36
-		if u.kind == 5 and dist < 29 * 29:
-			return i
-		if dist < best:
-			best = dist
-			index = i
+		var dist:=u.pos.distance_squared_to(player)
+		if dist<best:
+			best=dist
+			index=i
 	return index
 
 func _control(dt: float, move: Vector3, held: Dictionary, tapped: Dictionary):
-	if lock >= 0 and (units[lock].hp <= 0 or units[lock].pos.distance_squared_to(player) > 36*36 or (campaign.duel and units[lock] != boss)):
-		lock = -1
+	if lock>=0:
+		var defending:=held.has("guard") or action in ["guard","parry"] or (action=="hit" and duration==STAGGER_TIME)
+		if lock>=units.size() or not _lockable(units[lock]) or (not defending and units[lock].pos.distance_squared_to(player)>36*36):
+			lock=-1
 	if tapped.has("lock"):
 		lock = _nearest() if lock < 0 else -1
 	if tapped.has("clear"):
@@ -941,6 +944,8 @@ func _register_shield(u:Unit)->void:
 		_shield_cells[key].append(u)
 
 func _travel(origin:Vector3,goal:Vector3,radius:float,mover:Unit=null)->Vector3:
+	if origin==goal:
+		return origin
 	if _shield_cells.is_empty():
 		return constrain(goal,radius)
 	var step:=(goal-origin).slide(Vector3.UP)
@@ -1263,8 +1268,9 @@ func _guard_target(u:Unit,hostile:bool,archer:=false)->void:
 	var best:=SHEATHE_DISTANCE*SHEATHE_DISTANCE if archer else GUARD_LOCAL_RANGE*GUARD_LOCAL_RANGE
 	if archer:
 		best=minf(best,u.pos.distance_squared_to(player))
-	for row in range(cell-GRID_WIDTH*2,cell+GRID_WIDTH*3,GRID_WIDTH):
-		for col in range(row-2,row+3):
+	var reach:=2 if archer else 1
+	for row in range(cell-GRID_WIDTH*reach,cell+GRID_WIDTH*(reach+1),GRID_WIDTH):
+		for col in range(row-reach,row+reach+1):
 			if col<0 or col>=_crowd.size():
 				continue
 			var k:=_crowd[col]
@@ -2159,7 +2165,7 @@ func _advance_squad(group:Squad,dt:float,orders:bool)->void:
 			u.wait=maxf(0,u.wait-step)
 		else:
 			_advance_unit(i,u,dt,contact)
-func _troops(dt:float)->void:
+func _troops(dt:float,contacts_ready:=false)->void:
 	_frame+=1
 	threats.clear()
 	_rally_in-=dt
@@ -2172,8 +2178,9 @@ func _troops(dt:float)->void:
 	if orders:
 		_orders()
 		_orders_in=ORDER_INTERVAL
-	_contact_dt+=dt
-	if _contact_dt>=CONTACT_STEP-0.00001 or orders:
+	if not contacts_ready:
+		_contact_dt+=dt
+	if not contacts_ready and (_contact_dt>=CONTACT_STEP-0.00001 or orders):
 		_contacts(minf(_contact_dt,0.06))
 		_contact_dt=0.0
 	for group in squads:
@@ -2192,7 +2199,21 @@ func _army(dt:float,update_troops:=true)->void:
 	_forts(dt)
 	_rain(dt)
 	_troop_dt+=dt
-	if update_troops:
+	# 密集混战时把碰撞和步兵决策错开。低帧率下同帧补齐，不丢失模拟时间。
+	if _active.size()>=320 and _orders_in>0:
+		_contact_dt+=dt
+		if _troop_dt>=CONTACT_STEP-0.00001:
+			if _contact_dt>=CONTACT_STEP*1.5-0.00001:
+				_contacts(minf(_contact_dt,0.06))
+				_contact_dt=0
+			_troops(_troop_dt,true)
+			_troop_dt=0
+		else:
+			threats.erase(boss)
+			if _contact_dt>=CONTACT_STEP-0.00001:
+				_contacts(minf(_contact_dt,0.06))
+				_contact_dt=0
+	elif update_troops:
 		_troops(_troop_dt)
 		_troop_dt=0.0
 	else:
