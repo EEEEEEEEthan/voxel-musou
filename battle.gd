@@ -96,6 +96,39 @@ class Squad:
 class Unit:
 	var elite:=false
 	var officer:=""
+	var gear:=-1
+	var technique:Move
+	var beat:=0
+	var weapon:int:
+		get:
+			if gear>=0:
+				return gear
+			return Move.Weapon.SABER if melee else Move.TROOP_WEAPONS[kind]
+	var profile:int:
+		get:return Move.TROOP_PROFILE.get(weapon,kind)
+	func next_move()->Move:
+		var index:=sequence%15
+		match index:
+			9,10:return Move.new(weapon,"light" if index==9 else "heavy",1,"rush")
+			11:return Move.new(weapon,"light",3,"air")
+			12:return Move.new(weapon,"heavy",0,"air")
+			13:return Move.new(weapon,"counter",0)
+			14:return Move.new(weapon,"musou",0)
+		return Move.new(weapon,"heavy" if index>=4 else "light",index-4 if index>=4 else index+1)
+	func leap()->float:
+		if not technique or technique.variant!="air" or (wind<=0 and recovery<=0):
+			return 0
+		var p:=pose_phase()
+		return 1.9*sin(PI*clampf(p/(0.4 if technique.mode=="heavy" else 0.92),0,1))
+	func equip(title:String)->void:
+		gear=Move.equipment(title)
+		technique=null
+		beat=0
+	func pose_phase()->float:
+		if wind>0:
+			return 0.4*(1-wind/maxf(0.01,telegraph))
+		var tail:=technique.duration*0.6 if technique else (BOSS_RECOVERY if kind==5 else RECOVERY)
+		return 1-0.6*recovery/tail
 	var braced:=false
 	var shield_slot:=Vector3.ZERO
 	var next:=-1
@@ -137,14 +170,18 @@ class Unit:
 			elite=true
 			hp*=3.4
 	func title()->String:
-		return (officer+" · " if officer!="" else ("伍长 · " if elite else ""))+TECHNIQUES[0 if melee else kind][style]
+		if technique:
+			return technique.title
+		return (officer+" · " if officer!="" else ("伍长 · " if elite else ""))+TECHNIQUES[profile][style]
 
 	func range_of_attack() -> float:
+		if technique:
+			return technique.reach()
 		if officer!="":
 			return 3.9
 		if kind == 5:
 			return [5.4, 10.5, 7.1, 5.1][style]
-		return REACH[0 if melee else kind] + (1.4 if style else 0.5)
+		return REACH[profile] + (1.4 if style else 0.5)
 
 	func _init(k: int, p: Vector3, delay: float):
 		kind = k
@@ -155,7 +192,8 @@ class Unit:
 
 	func snapshot() -> Array:
 		return [pos, face, hp, wait, wind, dash, stun, recoil, moving, target, fall,
-			style,telegraph,recovery,flash,sequence,launch,aim,followup,kind,elite,melee,officer,braced,shield_slot]
+			style,telegraph,recovery,flash,sequence,launch,aim,followup,kind,elite,melee,officer,braced,shield_slot,gear,beat,
+			[technique.mode,technique.combo,technique.variant] if technique else []]
 
 	func restore(row: Array):
 		next_route=0
@@ -184,6 +222,9 @@ class Unit:
 		officer=row[22] if row.size()>22 else ""
 		braced=row.size()>23 and row[23]
 		shield_slot=row[24] if row.size()>24 else Vector3.ZERO
+		gear=row[25] if row.size()>25 else (Move.equipment(officer) if officer!="" else -1)
+		beat=row[26] if row.size()>26 else 0
+		technique=Move.new(gear,row[27][0],row[27][1],row[27][2]) if row.size()>27 and not row[27].is_empty() else null
 
 var units:Array[Unit]=[]
 var squads:Array[Squad]=[]
@@ -194,8 +235,24 @@ var volleys:Array=[]
 var _rally_in:=0.0
 var airborne:=0.0
 var flight:=Vector3.ZERO
+const JUMP_TIME:=0.84
+const FREEZE:=0.38
+const BURST_SHOT:=1.91
+var burst_time:=0.0
+var run_time:=0.0
+var wind_shell:=0.0
+var jumping:=0.0
+var air_used:=false
+var form:=""
+var plunge_height:=0.0
 var air_height:float:
-	get:return 2.45*sin(PI*clampf(airborne/IMPACT_TIME,0,1))
+	get:
+		if airborne>0:
+			return 2.45*sin(PI*clampf(airborne/IMPACT_TIME,0,1))
+		if form=="air" and action=="heavy":
+			return plunge_height*(1-smoothstep(0.05,0.4,progress))
+		var t:=jumping/JUMP_TIME
+		return 4*2.1*t*(1-t)
 var incoming_riders:Squad:
 	get:
 		if campaign.duel:
@@ -404,6 +461,7 @@ func _damage(u: Unit, amount: float, impulse: Vector3, by_player: bool):
 		u.launch = 0.55
 		u.stun = 0.55
 	u.wind = 0
+	u.recovery=0
 	u.dash = 0
 	u.followup = false
 	u.recoil = impulse * (0.22 if u.kind==5 else (0.58 if u.elite else 1.0))
@@ -416,7 +474,7 @@ func _cinematic(event: String, subject: Vector3, seconds: float, rate: float):
 	_slow_scale = rate
 
 func _incoming(attacker: Unit, damage: float):
-	if hp <= 0 or action == "musou" or (campaign.duel and attacker != boss):
+	if (air_height>1.2 and attacker and attacker.kind in [0,1,4] and attacker.officer=="") or hp <= 0 or action == "musou" or (campaign.duel and attacker != boss):
 		return
 	if _dodge_time > 0 and action == "dodge":
 		# 必须有一记实际穿过原落脚点或当前碰撞体的攻击，空翻不触发。
@@ -478,6 +536,9 @@ func attack_parry(attacker: Unit):
 		_damage(attacker, 125, face * 12, true)
 
 func _attack():
+	if form=="air" and action=="heavy":
+		jumping=0
+		effect.emit("slam",player,face,5.2)
 	if _next_beat==0:
 		sound.emit("roar" if action=="musou" else "voice"+str(hero))
 	var special := action == "musou"
@@ -494,7 +555,7 @@ func _attack():
 	var ordered:Array[Vector2]=[]
 	var limit:=HEAVY_TARGETS if heavy else LIGHT_TARGETS+int(combo==4)
 	if not special:
-		radius=minf(radius,5.2 if heavy else 3.85)+build.radius(action)*0.5
+		radius=move_set.reach()+build.radius(action)*0.5
 	for index in units.size():
 		var u:=units[index]
 		if u.hp <= 0 or u.kind == 4 or (campaign.duel and u != boss):
@@ -538,12 +599,24 @@ func _attack():
 		sound.emit("hit")
 
 func _start_move(mode: String, branch: int):
+	var height:=air_height
+	form=""
+	if mode in ["light","heavy"]:
+		if jumping>0:
+			form="air"
+			air_used=true
+			plunge_height=height
+			branch=0 if mode=="heavy" else 3
+		elif run_time>=1:
+			form="rush"
+			branch=1
+	run_time=0
 	combo = branch
-	move_set = Move.new(hero,mode,branch)
+	move_set = Move.new(Move.HERO_WEAPONS[hero],mode,branch,form)
 	_begin(mode,move_set.duration)
 	_next_beat = 0
 	_cut.clear()
-	_chain = duration + 0.37 if mode == "light" else 0.0
+	_chain = duration + 0.37 if mode == "light" and form=="" else 0.0
 	_rage_budget = (18 if mode == "light" else 25)*build.rage_gain
 	last_move = move_set.title
 	move_time = 0.69 if mode == "light" else 1.15
@@ -579,33 +652,49 @@ func _control(dt: float, move: Vector3, held: Dictionary, tapped: Dictionary):
 		lock = _nearest() if lock < 0 else -1
 	if tapped.has("clear"):
 		lock = -1
+	wind_shell=maxf(0,wind_shell-dt)
+	jumping=maxf(0,jumping-dt)
 	if airborne>0:
+		run_time=0
 		airborne=maxf(0,airborne-dt)
 		progress=1-airborne/IMPACT_TIME
 		speed=flight*(15-10*progress)
-		player=constrain(player+speed*dt,0.62)
+		player=_travel(player,player+speed*dt,0.62)
 		if airborne<=0:
 			speed=Vector3.ZERO
 			action="idle"
 			shake=0.8
 			effect.emit("slam",player,Vector3.UP,2.3)
 		return
+	if tapped.has("jump") and jumping<=0 and action in ["idle","guard"]:
+		jumping=JUMP_TIME
+		air_used=false
+		action="idle"
+		run_time=0
+		_chain=0
+		sound.emit("dodge")
 	for cmd in ["light","heavy","dodge","musou"]:
 		if tapped.has(cmd):
 			_buffer = cmd
 			_buffer_time = 0.34
 	if action == "guard" and not held.has("guard"):
 		action = "idle"
-	if _buffer_time > 0 and _buffer == "musou" and action != "musou":
+	if _buffer_time > 0 and _buffer == "musou" and action != "musou" and jumping<=0:
 		if rage >= 100:
 			_start_move("musou",0)
 			rage = 0
 			blast = 1.0
-			_cinematic("musou",player+face*2,0.42,0.51)
+			burst_time=0.00001
+			time_scale=0
+			closeup=0
+			_stop=0
+			_slow=0
+			speed=Vector3.ZERO
+			return
 		else:
 			message("无双尚未蓄满")
 		_buffer_time = 0
-	if _buffer_time > 0 and _buffer == "dodge" and evade_cd <= 0 and action != "musou":
+	if _buffer_time > 0 and _buffer == "dodge" and jumping<=0 and evade_cd <= 0 and action != "musou":
 		_begin("dodge", 0.34)
 		_dodge_origin = player
 		_dodge_time = DODGE_WINDOW
@@ -615,14 +704,20 @@ func _control(dt: float, move: Vector3, held: Dictionary, tapped: Dictionary):
 		evade_cd = 0.65*build.dodge_cd
 		_buffer_time = 0
 		sound.emit("dodge")
-	if action in ["light","heavy"] and progress > 0.54 and held.has("guard"):
+	if jumping<=0 and action in ["light","heavy"] and progress > 0.54 and held.has("guard"):
 		action = "idle"
 	if action == "idle" or action == "guard":
 		if lock >= 0:
 			face = (units[lock].pos - player).slide(Vector3.UP).normalized()
 		elif move.length_squared() > 0:
-			face = move
-		if _buffer_time > 0 and _buffer == "heavy" and counter_time > 0:
+			face = move.normalized()
+		if jumping>0 and air_used:
+			_buffer_time=0
+		elif jumping>0 and jumping<=JUMP_TIME-0.14 and _buffer_time>0 and _buffer in ["light","heavy"]:
+			_start_move(_buffer,0)
+		elif jumping>0:
+			run_time=0
+		elif _buffer_time > 0 and _buffer == "heavy" and counter_time > 0:
 			counter_time = 0
 			var chase := (focus - player).slide(Vector3.UP)
 			if chase.length_squared() > 0.05:
@@ -645,7 +740,10 @@ func _control(dt: float, move: Vector3, held: Dictionary, tapped: Dictionary):
 			_next_beat += 1
 		if progress >= 1:
 			action = "idle"
-	var desired := move * 9.2
+	var running:=action=="idle" and jumping<=0 and move.length_squared()>0.04
+	if not running:
+		run_time=0
+	var desired := move * 9.2 * (1.2 if run_time>=1 else 1.0)
 	if action == "dodge":
 		desired = face * (23 - 13*progress)
 	elif action in ["heavy","light","counter","musou"]:
@@ -654,7 +752,61 @@ func _control(dt: float, move: Vector3, held: Dictionary, tapped: Dictionary):
 	elif action != "idle":
 		desired *= 0.23
 	speed = speed.lerp(desired, 1 - exp(-dt * 21))
-	player = constrain(player + speed*dt*campaign.terrain.pace(player,speed.normalized()),0.52)
+	var previous:=player
+	player = _travel(player,player + speed*dt*campaign.terrain.pace(player,speed.normalized()),0.52)
+	if running and (player-previous).slide(Vector3.UP).length()>dt*0.6:
+		if run_time<1 and run_time+dt>=0.99999:
+			wind_shell=0.56
+			sound.emit("dodge")
+			run_time=1.0
+		else:
+			run_time=minf(1,run_time+dt)
+	else:
+		run_time=0
+
+# 按盾兵所在的相邻网格登记碰撞，双方走相同的连续位移判定。
+var _shield_cells:Dictionary={}
+func _blocks_path(u:Unit)->bool:
+	return u.hp>0 and (u.braced or (u.kind==1 and u.launch<=0 and u.stun<=0))
+
+func _register_shield(u:Unit)->void:
+	var cell:=_cell_id(u.pos)
+	for offset:int in AROUND:
+		var key:=cell+offset
+		if not _shield_cells.has(key):
+			_shield_cells[key]=[]
+		_shield_cells[key].append(u)
+
+func _travel(origin:Vector3,goal:Vector3,radius:float,mover:Unit=null)->Vector3:
+	if _shield_cells.is_empty():
+		return constrain(goal,radius)
+	var step:=(goal-origin).slide(Vector3.UP)
+	if step.length_squared()>1.0:
+		var parts:=ceili(step.length())
+		var p:=origin
+		for i in parts:
+			p=_travel(p,p+step/parts,radius,mover)
+		return p
+	var cell:=_cell_id(origin)
+	if _shield_cells.has(cell):
+		for shield:Unit in _shield_cells[cell]:
+			if shield==mover or not _blocks_path(shield) or absf(origin.y-shield.pos.y)>1.6:
+				continue
+			var away:=(origin-shield.pos).slide(Vector3.UP)
+			var gap:=(0.75 if shield.braced else 0.52)+radius
+			var toward:=-away.dot(step)
+			if toward<=0:
+				continue
+			var length_sq:=step.length_squared()
+			var c:=away.length_squared()-gap*gap
+			var discriminant:=toward*toward-length_sq*c
+			if discriminant<=0:
+				continue
+			var hit:=maxf(0,(toward-sqrt(discriminant))/length_sq)
+			if hit<1:
+				var normal:=(away+step*hit).normalized()
+				step=step*hit+step.slide(normal)*(1-hit)
+	return constrain(origin+step,radius)
 
 func constrain(p: Vector3, radius: float) -> Vector3:
 	return campaign.terrain.constrain(p,radius)
@@ -675,8 +827,14 @@ func _formation_target(u:Unit,contact:Squad)->int:
 	return choice
 func _windup(u: Unit, i: int, aim: Vector3):
 	u.style = (u.sequence+i) % 2
-	u.telegraph = TELL[0 if u.melee else u.kind]+0.09 + (0.12 if u.style else 0)
-	if u == boss:
+	u.telegraph = TELL[u.profile]+0.09 + (0.12 if u.style else 0)
+	if u.weapon<Move.Weapon.HALBERD:
+		# 同一武器共用玩家招式表，AI 留出可辨识的起势。
+		u.technique=u.next_move()
+		u.beat=0
+		u.style=0
+		u.telegraph=maxf(0.54 if u!=boss else 0.72,u.technique.duration*0.75)
+	elif u == boss:
 		u.style = (u.sequence + stage + phase) % 4
 		u.telegraph = [0.82,0.91,1.22,0.67][u.style] - 0.04*phase
 		sound.emit("heavy")
@@ -689,6 +847,8 @@ func _connects(u: Unit, at: Vector3, reach: float) -> bool:
 	var delta := at-u.pos
 	if delta.length_squared() > reach*reach:
 		return false
+	if u.technique:
+		return delta.length_squared()<=2.6 or u.face.dot(delta.slide(Vector3.UP).normalized())>=u.technique.spread
 	if (u == boss and u.style == 2) or (u.kind == 1 and u.style == 1):
 		return true
 	return u.face.dot(delta.normalized()) >= (-0.25 if u.kind == 5 or u.style == 0 else 0.60)
@@ -703,12 +863,17 @@ func _release(u: Unit, i: int, target: Unit):
 	u.wait = _rng.randf_range(0.86,1.54)
 	if u==boss:
 		u.wait=1.04-phase*0.18
-	elif u.kind==3 or (u.kind==2 and not u.melee):
+	elif u.weapon in [Move.Weapon.LANCE,Move.Weapon.BOW]:
 		u.wait=_rng.randf_range(1.7,3.8)
-	if u.kind == 3 or (u == boss and u.style == 1):
+	if u.technique:
+		u.recovery=u.technique.duration*0.6
+		u.wait+=u.recovery
+		_weapon_beat(u)
+		return
+	if u.weapon==Move.Weapon.LANCE or (u.weapon==Move.Weapon.HALBERD and u.style==1):
 		u.dash = 0.55 if u == boss else 0.81
 		return
-	if u.kind == 2 and not u.melee:
+	if u.weapon==Move.Weapon.BOW:
 		if arrows.size() < 26:
 			var velocity := (u.aim-u.pos-Vector3.UP*0.25).normalized()
 			if velocity.is_zero_approx():
@@ -723,13 +888,6 @@ func _release(u: Unit, i: int, target: Unit):
 			_damage(target,u.force,u.face*4,false)
 	elif u.kind != 4 and (_connects(u,player,reach) or (_dodge_time>0 and _connects(u,_dodge_origin,reach))):
 		_incoming(u, u.force + (phase*4 if u==boss else 0))
-	if u.officer!="" and u.stun<=0:
-		effect.emit("slam",u.pos,u.face,reach)
-		for other in units:
-			if other==target or other.hp<=0 or (other.kind==4)==(u.kind==4):
-				continue
-			if _connects(u,other.pos,reach) and campaign.terrain.clear_line(u.pos,other.pos):
-				_damage(other,u.force*0.72,u.face*5,false)
 	if u == boss and u.stun <= 0:
 		effect.emit("slam",u.pos,u.face,reach)
 		if u.style == 3 and not u.followup:
@@ -738,18 +896,41 @@ func _release(u: Unit, i: int, target: Unit):
 			u.wind = u.telegraph
 			u.face = (player-u.pos).slide(Vector3.UP).normalized()
 
+func _weapon_beat(u:Unit)->void:
+	var move:=u.technique
+	var reach:=move.reach()
+	var damage:=u.force*clampf(move.power/90,0.8,2.4)/move.beats
+	u.beat+=1
+	if u.pos.distance_squared_to(player)<32*32:
+		effect.emit(move.mode,u.pos,u.face,reach)
+	if u.kind!=4 and _connects(u,player,reach) and campaign.terrain.clear_line(u.pos,player):
+		_incoming(u,damage)
+	if u.stun>0 or u.hp<=0:
+		return
+	var remaining:=units.size() if move.mode=="musou" else (HEAVY_TARGETS if move.mode in ["heavy","counter"] else LIGHT_TARGETS+int(move.combo==4))
+	for other in units:
+		if other.hp<=0 or (other.kind==4)==(u.kind==4):
+			continue
+		if _connects(u,other.pos,reach) and campaign.terrain.clear_line(u.pos,other.pos):
+			_damage(other,damage,u.face*5,false)
+			remaining-=1
+			if remaining==0:
+				break
+
 func _advance_unit(i:int,u:Unit,dt:float,contact:Squad=null):
 	u.flash = maxf(0,u.flash-dt)
 	if u!=boss or u.dash<=0:
 		u.recovery = maxf(0,u.recovery-dt)
 	u.launch = maxf(0,u.launch-dt)
 	if u.fall > 0 or u.stun > 0:
-		u.pos = constrain(u.pos + u.recoil*dt,0.43)
+		u.pos=_travel(u.pos,u.pos + u.recoil*dt,0.43,u)
 		u.recoil *= exp(-6 * dt)
 		u.fall = maxf(0, u.fall - dt)
 		u.stun = maxf(0, u.stun - dt)
 		return
-	if u.recovery>0 and u.wind<=0 and u.dash<=0 and u!=boss:
+	if u.technique and u.wind<=0 and u.recovery>0 and u.beat>0 and u.beat<u.technique.beats and u.pose_phase()>=u.technique.beat_time(u.beat):
+		_weapon_beat(u)
+	if u.recovery>0 and u.wind<=0 and u.dash<=0 and (u!=boss or u.technique):
 		if u.target>=0 and units[u.target].hp<=0:
 			u.target=u.local_foe
 		u.wait-=dt
@@ -789,12 +970,12 @@ func _advance_unit(i:int,u:Unit,dt:float,contact:Squad=null):
 	u.moving = false
 	if ally and routed and i>=ENEMIES+ESCORT_SIZE:
 		u.face = Vector3.BACK
-		u.pos = constrain(u.pos + u.face*5*dt,0.45)
+		u.pos=_travel(u.pos,u.pos + u.face*5*dt,0.45,u)
 		u.moving = true
 		return
 	if u.dash > 0:
 		u.dash -= dt
-		u.pos = constrain(u.pos + u.face*dt*(21 if u == boss else 18),0.48)
+		u.pos=_travel(u.pos,u.pos + u.face*dt*(21 if u == boss else 18),0.48,u)
 		u.moving = true
 		if dist < 1.95 or (not target and _dodge_time > 0 and _dodge_origin.distance_squared_to(u.pos)<3.8):
 			if target:
@@ -803,23 +984,31 @@ func _advance_unit(i:int,u:Unit,dt:float,contact:Squad=null):
 				_incoming(u, u.force)
 			u.dash = 0
 	elif u.wind > 0:
+		if u.technique and u.technique.variant=="rush":
+			var stride:=maxf(0,dist-1.6)
+			var pace:=u.technique.step*sin(PI*u.pose_phase()/0.53)
+			u.pos=_travel(u.pos,u.pos+u.face*minf(stride,pace*dt),u.radius,u)
 		u.wind -= dt
 		if u.wind <= 0:
 			_release(u,i,target)
 	else:
 		var heading:Vector3=campaign.terrain.waypoint(u.pos,aim) if u==boss and dist>4 and not campaign.duel else aim
 		u.face=(heading-u.pos).slide(Vector3.UP).normalized()
-		if (target or (not ally and aim==player)) and dist<(3.1 if u.officer!="" else REACH[0 if u.melee else u.kind]) and u.wait<=0:
+		var reach:float=REACH[u.profile]
+		if (u==boss or u.officer!="") and u.weapon<Move.Weapon.HALBERD and u.wait<=0:
+			var move:=u.next_move()
+			reach=move.reach()+(4.0 if move.variant=="rush" else 0.0)
+		if (target or (not ally and aim==player)) and dist<reach and u.wait<=0:
 			# 限制同时攻击玩家的兵数，保证每个危险动作都能读到前摇。
 			if target or u == boss or threats.size() < 6:
 				_windup(u,i,aim)
 			else:
 				u.wait = _rng.randf_range(0.34,1.2)
 		else:
-			var gap:=minf(REACH[0 if u.melee else u.kind]-0.12,1.25+(i%7)*0.16)
+			var gap:=minf(reach-0.12,1.25+(i%7)*0.16)
 			if u.kind == 5:
 				gap = 2.9
-			elif u.kind == 2 and not u.melee:
+			elif u.weapon==Move.Weapon.BOW:
 				gap = 12
 			if dist > gap+0.09:
 				var pace: float = SPEED[u.kind]
@@ -827,12 +1016,11 @@ func _advance_unit(i:int,u:Unit,dt:float,contact:Squad=null):
 					pace = 0.40 + (i % 5)*0.17
 				if u.kind == 5 and dist > 24:
 					pace = 0.38
-				u.pos += u.face * minf(dist-gap,dt*pace*campaign.terrain.pace(u.pos,u.face))
+				u.pos=_travel(u.pos,u.pos+u.face*minf(dist-gap,dt*pace*campaign.terrain.pace(u.pos,u.face)),minf(u.radius,0.72),u)
 				u.moving = true
 	if (u.wind>0 or u.dash>0) and u.target < 0 and not ally:
 		threats.append(u)
-	if u.moving:
-		u.pos=constrain(u.pos,minf(u.radius,0.72))
+
 func _cell_id(p:Vector3)->int:
 	return (floori((p.z+Land.OZ)/CONTACT_RANGE)+1)*GRID_WIDTH+floori((p.x+Land.OX)/CONTACT_RANGE)+1
 func _guard_target(u:Unit,enemy_archer:=false)->void:
@@ -889,6 +1077,7 @@ func _separate(u:Unit,index:int,dt:float)->void:
 	_crowd[cell]=index
 	_active.append(u)
 func _contacts(dt:float)->void:
+	_shield_cells.clear()
 	_crowd.fill(-1)
 	for u in _active:
 		u.local_foe=-1
@@ -924,6 +1113,8 @@ func _contacts(dt:float)->void:
 		if u.kind==4 and boss.hp>0 and u.pos.distance_squared_to(boss.pos)<u.closest and campaign.terrain.contact_open(u.pos,boss.pos):
 			u.local_foe=ENEMIES+ALLIES
 		var gap:=u.body+0.63
+		if _blocks_path(u):
+			_register_shield(u)
 		if u.braced:
 			var away:=(player-u.pos).slide(Vector3.UP)
 			if away.length_squared()<gap*gap and absf(player.y-u.pos.y)<1.5 and airborne<=0:
@@ -934,7 +1125,7 @@ func _contacts(dt:float)->void:
 			var offset:=(p-player).slide(Vector3.UP)
 			p=player+(offset.normalized() if offset.length_squared()>0.0001 else -face)*gap
 		if p!=u.pos:
-			u.pos=constrain(p,u.body)
+			u.pos=_travel(u.pos,p,u.body,u)
 	if escort.nearby:
 		for i in range(escort.first,escort.first+escort.size):
 			var guard:=units[i]
@@ -1103,7 +1294,7 @@ func _sortie(group:Squad,dt:float)->void:
 			continue
 		u.pos.z+=dt*3.55
 		if u.pos.z>fort.gate.z+1.2:
-			u.pos=constrain(u.pos,0.45)
+			u.pos=_travel(u.pos-Vector3.BACK*dt*3.55,u.pos,0.45,u)
 		else:
 			u.pos.y=campaign.terrain.height(u.pos)
 		u.moving=true
@@ -1186,7 +1377,7 @@ func _follow(group:Squad,dt:float,orders:bool)->void:
 		u.recovery=maxf(0,u.recovery-dt)
 		u.moving=step.length_squared()>0.0001
 		u.face=step.normalized() if u.moving else face
-		u.pos=constrain(u.pos+step,0.45)
+		u.pos=_travel(u.pos,u.pos+step,0.45,u)
 func _offscreen(group:Squad)->bool:
 	if player.distance_to(group.center)<REMOTE_DISTANCE+group.radius:
 		return false
@@ -1382,6 +1573,7 @@ func _impact(u:Unit,heading:Vector3,damage:float)->void:
 	_incoming(u,damage)
 	if before<=hp or hp<=0 or action=="guard":
 		return
+	jumping=0
 	airborne=IMPACT_TIME
 	flight=heading
 	invincible=maxf(invincible,IMPACT_TIME+0.48)
@@ -1431,7 +1623,7 @@ func _charge(group:Squad,dt:float)->void:
 		var previous:=u.pos
 		var target:=group.origin+_wedge(n,heading)+heading*advance
 		var step:=(target-u.pos).slide(Vector3.UP).limit_length((13.5 if bracing else RIDE_SPEED)*dt)
-		u.pos=constrain(u.pos+step,u.radius)
+		u.pos=_travel(u.pos,u.pos+step,u.radius,u)
 		u.face=heading
 		u.moving=step.length_squared()>0.0001
 		u.flash=maxf(0,u.flash-dt)
@@ -1485,9 +1677,10 @@ func _wall_step(group:Squad,u:Unit,dt:float)->bool:
 	u.face=group.wall_face
 	u.moving=delta.length_squared()>0.10
 	if u.moving:
-		u.pos=constrain(u.pos+delta.limit_length(dt*4.7),0.48)
+		u.pos=_travel(u.pos,u.pos+delta.limit_length(dt*4.7),0.48,u)
 	else:
 		u.braced=true
+		_register_shield(u)
 	return true
 
 func _detachment(group:Squad,dt:float,orders:bool)->void:
@@ -1516,7 +1709,7 @@ func _detachment(group:Squad,dt:float,orders:bool)->void:
 		u.moving=delta.length_squared()>0.36
 		if u.moving:
 			u.face=delta.normalized()
-			u.pos=constrain(u.pos+delta.limit_length(dt*(5.2 if n else 4.4)),0.5)
+			u.pos=_travel(u.pos,u.pos+delta.limit_length(dt*(5.2 if n else 4.4)),0.5,u)
 
 func _advance_squad(group:Squad,dt:float,orders:bool)->void:
 	if group.departing:
@@ -1576,7 +1769,7 @@ func _advance_squad(group:Squad,dt:float,orders:bool)->void:
 		elif march and (group.ally or u.pos.distance_squared_to(player)>16*16):
 			var slot:=group.center+group.slot(rank,group.facing,group.alive)
 			var move:=(slot-u.pos).slide(Vector3.UP).limit_length(step*5.0)
-			u.pos=constrain(u.pos+move,0.45)
+			u.pos=_travel(u.pos,u.pos+move,0.45,u)
 			u.moving=move.length_squared()>0.0001
 			u.face=group.facing
 			u.target=-1
@@ -1662,6 +1855,13 @@ func _army(dt:float,update_troops:=true)->void:
 func advance(real_dt:float,move:Vector3,held:Dictionary,tapped:Dictionary,update_troops:=true):
 	if result != "":
 		return
+	if burst_time>0:
+		burst_time+=real_dt
+		if burst_time<FREEZE:
+			time_scale=0
+			return
+		if burst_time>=BURST_SHOT:
+			burst_time=0
 	strike = maxf(0, strike - real_dt * 4.0)
 	impact = maxf(0, impact - real_dt * 4.8)
 	blast = maxf(0, blast - real_dt / 1.18)
@@ -1677,6 +1877,8 @@ func advance(real_dt:float,move:Vector3,held:Dictionary,tapped:Dictionary,update
 	_slow -= real_dt
 	_stop -= real_dt
 	time_scale = 0.045 if _stop > 0 else (lerpf(1,_slow_scale,smoothstep(0,0.09,_slow)) if _slow > 0 else 1.0)
+	if burst_time>0:
+		time_scale*=smoothstep(FREEZE,1.02,burst_time)
 	if celebration>0:
 		time_scale=minf(time_scale,lerpf(1,0.32,smoothstep(0,0.65,celebration)))
 	var dt := real_dt*time_scale
@@ -1693,13 +1895,15 @@ func advance(real_dt:float,move:Vector3,held:Dictionary,tapped:Dictionary,update
 		hits = 0
 	detachments.update(self)
 	_control(dt, move, held, tapped)
+	if time_scale==0:
+		return
 	_army(dt,update_troops)
 	campaign.tick(self,dt)
 	if boss.hp > 0 and action != "dodge":
 		var offset := (player-boss.pos).slide(Vector3.UP)
 		if offset.length_squared() < 2.35*2.35:
 			var push := offset.normalized() if not offset.is_zero_approx() else -face
-			player = constrain(boss.pos+push*2.35,0.52)
+			player = _travel(player,boss.pos+push*2.35,0.52)
 	# 唯一的失败入口；同帧完成目标与阵亡，以玩家生命为准。
 	if hp <= 0:
 		result = "lose"
@@ -1724,6 +1928,7 @@ const FIELDS = ["player", "face", "hp", "rage", "kills", "record", "friends", "r
 
 func snapshot() -> Dictionary:
 	var data := {"units": [], "rng": _rng.state,"campaign":campaign.snapshot(),"build":build.loadout}
+	data.motion=[run_time,wind_shell,jumping,air_used,form,plunge_height,burst_time]
 	data.airborne=airborne
 	data.flight=flight
 	data.cut=_cut.duplicate()
@@ -1745,6 +1950,7 @@ func snapshot() -> Dictionary:
 	return data.duplicate(true)
 
 func restore(data: Dictionary):
+	_shield_cells.clear()
 	_troop_dt=0.0
 	for u in _active:
 		u.local_foe=-1
@@ -1757,8 +1963,16 @@ func restore(data: Dictionary):
 	max_hp += 115 * (int(data.forge == 1) - int(forge == 1))
 	for field in FIELDS:
 		set(field, data[field])
+	var motion:Array=data.get("motion",[0,0,0,false,"",0,0])
+	run_time=motion[0]
+	wind_shell=motion[1]
+	jumping=motion[2]
+	air_used=motion[3]
+	form=motion[4]
+	plunge_height=motion[5]
+	burst_time=motion[6]
 	if action in ["heavy","light","musou","counter"]:
-		move_set = Move.new(hero,action,combo)
+		move_set = Move.new(Move.HERO_WEAPONS[hero],action,combo,form)
 	Build.restore(self,data)
 	_rng.state = data.rng
 	if data.campaign.get("map_revision",1)<4:
@@ -1796,6 +2010,8 @@ func restore(data: Dictionary):
 		if i >= units.size():
 			units.append(Unit.new((i-1)%4, Vector3.ZERO, 0))
 		units[i].restore(data.units[i])
+		if _blocks_path(units[i]):
+			_register_shield(units[i])
 	campaign.restore(self,data.campaign)
 	detachments.events=data.get("events",{}).duplicate()
 	squads.clear()

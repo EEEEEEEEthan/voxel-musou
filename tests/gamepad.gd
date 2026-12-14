@@ -52,10 +52,12 @@ func _legacy_profile()->void:
 	var path:String=game.save_path
 	var old:={"xp":[10,20,30,40],"records":["","","",""],"high":false,"volume":6,"keys":game.DEFAULTS.duplicate(),
 		"last":-1,"general":1,"forge":[0,1,2,0],"battle":{}}
+	old.keys.erase("jump")
 	var file:=FileAccess.open(path,FileAccess.WRITE)
 	file.store_var(old)
 	file.close()
 	game.load_profile()
+	check(game.data.keys.jump==KEY_I and game.data.pads.jump==JOY_BUTTON_A,"旧档补齐跳跃")
 	check(game.data.pads.light==game.PAD_DEFAULTS.light and is_equal_approx(game.data.deadzone,0.22),"旧档补齐手柄与死区")
 	check(game.data.keys.light==game.DEFAULTS.light and game.data.volume==6 and game.data.high==false,"旧档键鼠设置未改写")
 	game.save_profile()
@@ -105,6 +107,10 @@ func _bindings()->void:
 	tap(JOY_BUTTON_B)
 	check(game.screen=="settings","返回设置")
 func _battle_actions()->void:
+	_boot_battle()
+	tap(JOY_BUTTON_A)
+	game._process(0.016)
+	check(game.b.jumping>0,"手柄跳跃")
 	_boot_battle()
 	var b=game.b
 	tap(JOY_BUTTON_X)

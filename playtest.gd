@@ -116,14 +116,15 @@ func drive(g):
 	if state != g.screen:
 		state = g.screen
 		step = 0
-		print("F",frame," ",state," 关卡 ",g.mission," 斩杀 ",g.b.kills," 生命 ",int(g.b.hp)," 敌将 ",int(g.b.boss.hp))
+		if g.b:
+			print("F",frame," ",state," 关卡 ",g.mission," 斩杀 ",g.b.kills," 生命 ",int(g.b.hp)," 敌将 ",int(g.b.boss.hp))
 	step += 1
 	var b = g.b
 	if g.army:
 		max_visible = maxi(max_visible,g.army.visible_soldiers)
 	if not full and state in ["battle","end","win"]:
 		var forward: Vector3 = -g.camera.basis.z
-		if not last_forward.is_zero_approx():
+		if not last_forward.is_zero_approx() and not (b.burst_time>0 and b.burst_time<=b.FREEZE):
 			peak_turn = maxf(peak_turn,rad_to_deg(forward.angle_to(last_forward)))
 		last_forward = forward
 	match state:
@@ -138,7 +139,7 @@ func drive(g):
 		"stage":
 			if step == 1:
 				g.choose(round_id)
-			if step == 23 and not full and g.army:
+			if step == 23 and not full and not g.headless:
 				g.get_viewport().get_texture().get_image().save_png("user://campaign.png")
 			if step >= (1 if full else 47):
 				press(g,KEY_ENTER)

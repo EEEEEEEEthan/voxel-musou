@@ -52,13 +52,6 @@ func portrait(b: Battle, time: float, close_up: bool):
 	position = b.player + Vector3(0.3 + swing*0.51,1.57+0.12*swing,dist)
 	look_at(b.player + Vector3(-1.43 if close_up else -1.28,1.43,0))
 
-func campaign_view(b: Battle,time: float):
-	fov = 58
-	var boom := Vector3(14+sin(time*0.13)*5,17,13)
-	position = b.player+boom
-	position.y = maxf(position.y,b.campaign.terrain.height(position)+10)
-	look_at(b.player+Vector3(-10,1.6,-24))
-
 func follow(b: Battle, dt: float):
 	var locked := b.lock >= 0
 	var aim := Vector3.ZERO
@@ -108,12 +101,6 @@ func follow(b: Battle, dt: float):
 				distance -= 0.85*blend
 				high -= 1.15*blend
 				lens += 3.5*blend
-			"musou":
-				var sweep := sin(k*PI)
-				lateral += 2.6*sweep
-				high += lerpf(-2.0,3.3,k)*sweep
-				distance -= 0.8*blend
-				lens -= 7.5*blend
 			"finish":
 				pull = target * (0.37*blend)
 				high -= 1.62*blend
@@ -155,8 +142,32 @@ func follow(b: Battle, dt: float):
 	_last_hand = -1.0 if b.combo%2 else 1.0
 	camera_pos += (side*_last_hand+Vector3.UP*0.6)*sin(b.shake*11)*b.shake*0.078
 	fov = lerpf(fov,61.0+3.0*rush+wide*7.0+boom*5.0-kick*2.0+lens,1-exp(-11*dt))
+	if b.burst_time>0:
+		_burst(b,dt,camera_pos,look)
+		return
 	_move_camera(b,pivot,camera_pos,look,dt)
 	rotate_object_local(Vector3.FORWARD,turn*0.11-dodge*0.032+kick*0.014)
+
+# 运镜走实时时钟，保留玩家的移动轴和原始机位。
+func _burst(b:Battle,dt:float,normal:Vector3,look:Vector3)->void:
+	var t:=b.burst_time
+	var reveal:=smoothstep(b.FREEZE,1.08,t)
+	var back:=smoothstep(1.34,b.BURST_SHOT,t)
+	var front:=b.face.slide(Vector3.UP).normalized()
+	if front.is_zero_approx():
+		front=Vector3.FORWARD
+	var sweep:=lerpf(-0.22,0.18,smoothstep(0,b.FREEZE,t))
+	var angle:=atan2(front.x,front.z)+sweep
+	var goal_angle:=atan2(normal.x-b.player.x,normal.z-b.player.z)
+	var axis:=Vector3.BACK.rotated(Vector3.UP,lerp_angle(angle,goal_angle,reveal))
+	var focus:=b.player+Vector3.UP*lerpf(1.91,0.72,reveal)
+	var radius:=Battle.Move.new(b.hero,"musou",0).radius+b.build.radius("musou")+(2.0 if b.level>=3 else 0.0)
+	var reach:=lerpf(1.48-0.22*smoothstep(0,b.FREEZE,t),radius*0.89,reveal)
+	var shot:=focus+axis*reach+Vector3.UP*lerpf(-0.09,radius*1.48,reveal)
+	fov=lerpf(lerpf(38,72,reveal),fov,back)
+	_tracking=false
+	_arm=1
+	_move_camera(b,focus.lerp(b.player+Vector3.UP*1.52,back),shot.lerp(normal,back),focus.lerp(look,back),dt)
 
 func _move_camera(b: Battle, pivot: Vector3, goal: Vector3, focus: Vector3, dt: float):
 	# 扩张遮挡盒，缩臂立即响应，离开障碍再柔和回弹。

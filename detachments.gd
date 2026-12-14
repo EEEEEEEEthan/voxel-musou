@@ -49,6 +49,7 @@ func _deploy(b,key:String,title:String,task:String,origin:Vector3,friendly:=fals
 	if title!="":
 		var captain=b.units[first]
 		captain.officer=title
+		captain.equip(title)
 		captain.hp=650.0 if friendly else 820.0+55*b.stage
 	if friendly:
 		b.friends+=SIZE

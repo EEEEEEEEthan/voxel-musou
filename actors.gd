@@ -68,7 +68,7 @@ static var _parts := {}
 static var _troops := {}
 
 func _part(parent: Node3D, label: String, maker: Callable, side := 0) -> MeshInstance3D:
-	var key := str(_kind) + label
+	var key := str(_kind if label.begins_with("Blade") else appearance) + label
 	if not _parts.has(key):
 		var a := Bake.new()
 		maker.call(a, side)
@@ -80,7 +80,10 @@ func _part(parent: Node3D, label: String, maker: Callable, side := 0) -> MeshIns
 	parent.add_child(node)
 	return node
 
-func build(kind: int) -> void:
+var appearance:=0
+func build(kind: int,skin:=-1) -> void:
+	appearance=kind if skin<0 else skin
+	costume=appearance
 	if is_instance_valid(_body):
 		_body.free()
 		_arms.clear()
@@ -108,7 +111,7 @@ func build(kind: int) -> void:
 	pose(0,0,"idle",0,1)
 
 func _torso(a: Bake, _side: int) -> void:
-	var k := _kind
+	var k := appearance
 	a.b(SHADE[k], 0, 0.38, 0, 0.68, 0.81, 0.45)
 	a.b(COAT[k], 0, 0.62, 0, 0.83, 0.36, 0.52)
 	a.b(SKIN[k], 0, 0.83, 0, 0.39, 0.16, 0.34)
@@ -141,20 +144,20 @@ func _torso(a: Bake, _side: int) -> void:
 		a.b(JADE if k < 2 else RED, 0, y+0.013, -0.427, 0.085, 0.085, 0.04, PI/4)
 
 func _thigh(a: Bake, _side: int) -> void:
-	a.b(SHADE[_kind], 0, -0.187, 0, 0.326, 0.42, 0.352)
-	a.b(COAT[_kind], 0, -0.27, 0, 0.342, 0.104, 0.365)
+	a.b(SHADE[appearance], 0, -0.187, 0, 0.326, 0.42, 0.352)
+	a.b(COAT[appearance], 0, -0.27, 0, 0.342, 0.104, 0.365)
 
 func _boot(a: Bake, s: int) -> void:
 	a.b(HAIR, 0, -0.158, 0, 0.27, 0.362, 0.29)
 	a.b(INK, 0, -0.292, -0.077, 0.31, 0.184, 0.45)
 	a.b(BRONZE, 0, -0.363, -0.077, 0.32, 0.048, 0.47)
 	a.b(GOLD, 0, -0.233, -0.239, 0.316, 0.045, 0.139)
-	a.b(ARMOR[_kind], 0, -0.071, -0.046, 0.314, 0.225, 0.3)
+	a.b(ARMOR[appearance], 0, -0.071, -0.046, 0.314, 0.225, 0.3)
 	a.b(GOLD, 0, -0.012, -0.058, 0.327, 0.041, 0.31)
-	a.b(TRIM[_kind], 0.159*s, -0.088, -0.013, 0.02, 0.102, 0.088)
+	a.b(TRIM[appearance], 0.159*s, -0.088, -0.013, 0.02, 0.102, 0.088)
 
 func _upper(a: Bake, s: int) -> void:
-	var k := _kind
+	var k := appearance
 	a.b(COAT[k] if k != 2 else SKIN[k], 0, -0.177, 0, 0.284, 0.443, 0.32)
 	a.b(SHADE[k], 0, -0.302, 0, 0.31, 0.091, 0.35)
 	a.b(GOLD, 0, -0.319, 0, 0.32, 0.037, 0.36)
@@ -172,15 +175,15 @@ func _upper(a: Bake, s: int) -> void:
 
 func _glove(a: Bake, s: int) -> void:
 	a.b(HAIR, 0, -0.175, 0, 0.236, 0.352, 0.242)
-	a.b(ARMOR[_kind], 0, -0.152, 0, 0.279, 0.218, 0.267)
+	a.b(ARMOR[appearance], 0, -0.152, 0, 0.279, 0.218, 0.267)
 	for y: float in [-0.066, -0.256]:
 		a.b(GOLD, 0, y, 0, 0.295, 0.045, 0.293)
-	a.b(COAT[_kind], 0.135*s, -0.155, 0, 0.04, 0.108, 0.159)
-	a.b(SKIN[_kind] if _kind!=3 else INK,0,-0.382,0,0.232,0.214,0.24)
+	a.b(COAT[appearance], 0.135*s, -0.155, 0, 0.04, 0.108, 0.159)
+	a.b(SKIN[appearance] if appearance!=3 else INK,0,-0.382,0,0.232,0.214,0.24)
 	a.b(HAIR, 0, -0.357, 0.045, 0.245, 0.115, 0.17)
 
 func _face(a: Bake, _side: int) -> void:
-	var k := _kind
+	var k := appearance
 	a.b(SKIN[k], 0, 0.274, -0.027, 0.645, 0.555, 0.561)
 	a.b(HAIR, 0, 0.425, 0.084, 0.704, 0.39, 0.512)
 	a.b(INK, 0, 0.231, 0.221, 0.581, 0.326, 0.243)
@@ -265,13 +268,13 @@ func _face(a: Bake, _side: int) -> void:
 	a.b(TRIM[k], 0, 0.523, 0.424, 0.102, 0.102, 0.039, PI/4)
 
 func _silks(a: Bake, _side: int) -> void:
-	match _kind:
+	match appearance:
 		0: # 冠后双绶
 			for s: int in SIDES:
 				a.b(COAT[0], s*0.113, -0.164, 0, 0.098, 0.399, 0.055, s*0.5)
 				a.b(LIGHT, s*0.206, -0.339, 0, 0.105, 0.056, 0.063, s*0.5)
 		1, 2:
-			var long := _kind == 1
+			var long := appearance == 1
 			a.b(INK, 0, -0.024, 0, 0.495, 0.173, 0.156)
 			for i in range(-3, 4):
 				var length := (0.802 - absf(i)*0.159) if long else (0.221 + (i & 1)*0.065)
@@ -304,7 +307,7 @@ const CRESTS := [
 ]
 
 func _mantle(a: Bake, lower: int) -> void:
-	var k := _kind
+	var k := appearance
 	var base:int=[IVORY,COAT[1],0x292636,0xb01432,EDGE][k]
 	var fold:int=[0xe4ba73,0x066043,INK,WINE,STEEL][k]
 	var ink:int=[COAT[0],LIGHT,0xff9237,GOLD,SHADE[k]][k]

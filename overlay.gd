@@ -13,6 +13,7 @@ const HEADINGS = {"stage":"选择战役", "hero":"选择武将", "pause":"暂 �
 	"bindings":"键位设置","win":"战役大捷","lose":"武将阵亡"}
 const SUB = {"stage":"CAMPAIGNS", "hero":"GENERALS", "pause":"PAUSED", "settings":"OPTIONS",
 	"bindings":"CONTROLS","win":"VICTORY","lose":"DEFEAT"}
+const CAMPAIGNS=preload("res://campaigns.png")
 var font := SystemFont.new()
 var bold := SystemFont.new()
 var game
@@ -71,7 +72,7 @@ func box(i: int) -> Rect2:
 	if game.screen in ["stage","hero"]:
 		spacing = 79 if game.screen == "stage" else 74
 	elif game.screen == "bindings":
-		spacing = 40
+		spacing = 37
 	return Rect2(82,y+i*spacing,433 if game.screen != "home" else 342,spacing-5)
 
 func hit(pos: Vector2) -> int:
@@ -553,6 +554,8 @@ func _capture_shot(b)->void:
 	draw_set_transform(Vector2.ZERO)
 	mid("此阵地，被我占领了！",size.x*0.5,size.y*0.87,25,WHITE,5)
 func _hud():
+	if game.b.burst_time>0 and game.b.burst_time<0.76:
+		return
 	var g = game
 	var b = g.b
 	var mode: int = b.stage
@@ -700,9 +703,13 @@ func _triumph(value: int, remaining: float):
 	draw_set_transform(Vector2.ZERO)
 
 func _draw():
-	if not game or not game.b or game.screen == "build":
+	if not game or game.screen == "build":
 		return
 	modulate.a = 1.0
+	if not game.b:
+		var tile:=CAMPAIGNS.get_size()*0.5
+		var origin:=Vector2(game.mission%2,game.mission/2)*tile
+		draw_texture_rect_region(CAMPAIGNS,Rect2(0,0,1280,720),Rect2(origin,tile).grow(-2))
 	if game.screen == "battle":
 		_hud()
 		if transition:

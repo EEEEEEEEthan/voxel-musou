@@ -20,16 +20,16 @@ const BRIEFS = [
 	"乱军之中七次折返，夺旗破阵，归师桥头。"
 ]
 const FORGES = ["锋刃  攻击 +9%", "磐石  气血 +115", "战意  蓄能加速"]
-const LABELS = ["前进", "后退", "左移", "右移", "轻攻", "重击", "闪避", "格挡", "无双", "锁定", "清锁"]
+const LABELS = ["前进", "后退", "左移", "右移", "轻攻", "重击", "闪避", "格挡", "无双", "锁定", "清锁", "跳跃"]
 const DEFAULTS = {"up": KEY_W, "down": KEY_S, "left": KEY_A, "right": KEY_D, "light": KEY_J,
-	"heavy": KEY_K, "dodge": KEY_SPACE, "guard": KEY_L, "musou": KEY_U, "lock": KEY_Q, "clear": KEY_E}
+	"heavy": KEY_K, "dodge": KEY_SPACE, "guard": KEY_L, "musou": KEY_U, "lock": KEY_Q, "clear": KEY_E, "jump": KEY_I}
 const AXIS_BASE := 1000
 # 现代第三人称习惯：R3 锁定/解除（lock 本身已是切换），LB 仅强制清锁；无独立冲刺槽故不占用 L3。
 const PAD_DEFAULTS = {
 	"up": JOY_BUTTON_DPAD_UP, "down": JOY_BUTTON_DPAD_DOWN, "left": JOY_BUTTON_DPAD_LEFT,
 	"right": JOY_BUTTON_DPAD_RIGHT, "light": JOY_BUTTON_X, "heavy": JOY_BUTTON_Y,
 	"dodge": JOY_BUTTON_B, "guard": AXIS_BASE+JOY_AXIS_TRIGGER_LEFT, "musou": JOY_BUTTON_RIGHT_SHOULDER,
-	"lock": JOY_BUTTON_RIGHT_STICK, "clear": JOY_BUTTON_LEFT_SHOULDER
+	"lock": JOY_BUTTON_RIGHT_STICK, "clear": JOY_BUTTON_LEFT_SHOULDER, "jump": JOY_BUTTON_A
 }
 const MENUS = {
 	"home": ["开始战役", "继续", "设置", "退出"],
@@ -104,7 +104,6 @@ func _ready():
 	panel.closed.connect(_build_closed)
 	ui.game = self
 	camera.current = true
-	preview()
 
 func load_profile():
 	if not FileAccess.file_exists(save_path):
@@ -132,12 +131,22 @@ func ensure_controls():
 	for id in DEFAULTS:
 		if not data.keys.has(id):
 			data.keys[id] = DEFAULTS[id]
+			if id=="jump":
+				for code in [KEY_I,KEY_H,KEY_O,KEY_P,KEY_C]:
+					if data.keys.find_key(code) in [null,"jump"]:
+						data.keys[id]=code
+						break
 	if not data.has("pads") or not (data.pads is Dictionary):
 		data.pads = PAD_DEFAULTS.duplicate()
 	else:
 		for id in PAD_DEFAULTS:
 			if not data.pads.has(id):
 				data.pads[id] = PAD_DEFAULTS[id]
+				if id=="jump":
+					for code in [JOY_BUTTON_A,JOY_BUTTON_LEFT_STICK,AXIS_BASE+JOY_AXIS_TRIGGER_RIGHT,JOY_BUTTON_BACK]:
+						if data.pads.find_key(code) in [null,"jump"]:
+							data.pads[id]=code
+							break
 		# 上一版默认 LB 锁定 / Back 清锁 → 迁到 R3 切换锁定、LB 强制清锁。
 		if int(data.pads.lock) == JOY_BUTTON_LEFT_SHOULDER and int(data.pads.clear) == JOY_BUTTON_BACK:
 			data.pads.lock = JOY_BUTTON_RIGHT_STICK
@@ -264,7 +273,19 @@ func enter(mode: String, cursor := 0):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if mode == "battle" else Input.MOUSE_MODE_VISIBLE
 	if mode in ["home","stage","hero"]:
 		music.battle(false)
-		preview()
+		if mode=="hero":
+			preview()
+		else:
+			b=null
+			if army:
+				army.queue_free()
+				army=null
+			if _world!=-1 or field.get_child_count()>0:
+				field.queue_free()
+				field=Landscape.new()
+				add_child(field)
+				_world=-1
+			ui.queue_redraw()
 	elif mode == "battle":
 		music.battle(true)
 	elif mode == "pause":
@@ -297,7 +318,7 @@ func choose(i: int):
 	music.fx("ui")
 	if screen == "stage" and i < MISSIONS.size():
 		mission = i
-		preview()
+		ui.queue_redraw()
 	if screen == "hero" and i < NAMES.size():
 		general = i
 		preview()
@@ -354,7 +375,7 @@ func accept(direction := 1):
 			match selected:
 				0:
 					data.high = not data.high
-					if not headless:
+					if not headless and army:
 						field.quality(data.high)
 						army.high = data.high
 				1:
@@ -592,7 +613,10 @@ func _process(delta: float):
 	if screen == "pause" or (screen in ["settings","bindings"] and back == "pause"):
 		ui.queue_redraw()
 		return
-	clock += dt
+	if not b:
+		ui.queue_redraw()
+		return
+	clock += dt*b.time_scale if screen=="battle" else dt
 	if screen == "battle":
 		var look := stick_of(Vector2(look_stick.x,look_stick.y))
 		camera.yaw += (int(_left)-int(_right))*dt*2.5-look.x*dt*2.8
@@ -621,8 +645,6 @@ func _process(delta: float):
 		camera.epilogue(b,dt,finale)
 		if screen == "end" and finale > 2.28:
 			enter(b.result)
-	elif screen == "stage":
-		camera.campaign_view(b,clock)
 	else:
 		camera.portrait(b,clock,screen in ["hero","build"])
 	if not headless:

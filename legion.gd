@@ -104,7 +104,7 @@ func build(b: Battle):
 	enemy = Actors.new()
 	add_child(hero)
 	add_child(enemy)
-	hero.build(4 if b.hero == 3 else b.hero)
+	hero.build(Battle.Move.RIG[Battle.Move.HERO_WEAPONS[b.hero]])
 	enemy.build(3)
 	var quad := PlaneMesh.new()
 	quad.size = Vector2(1.05, 0.85)
@@ -185,7 +185,7 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 	running=clampf(delta.slide(Vector3.UP).length()/maxf(dt*1.5,0.001),0,1) if walking else 0.0
 	hero.position=b.player+Vector3.UP*b.air_height
 	var yaw:=atan2(-b.face.x,-b.face.z)
-	hero.rotation=Vector3(0,yaw if menu else lerp_angle(hero.rotation.y,yaw,1-exp(-25*dt)),0)
+	hero.rotation=Vector3(0,yaw if menu or b.burst_time>0 else lerp_angle(hero.rotation.y,yaw,1-exp(-25*dt)),0)
 	if walking:
 		hero.travel(delta)
 	if b.result == "lose":
@@ -197,15 +197,22 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 		hero.pose(t,0,"idle" if pose == 1 else b.action,pose,b.combo)
 		hero.fit_ground(b.campaign.terrain,0,pose<1)
 	else:
-		hero.pose(t,running,b.action,b.progress,b.combo)
+		hero.form=b.form if b.action in ["light","heavy"] else ""
+		if b.jumping>0 and b.action=="idle":
+			hero.pose(t,0,"jump",1-b.jumping/Battle.JUMP_TIME,0)
+		else:
+			hero.pose(t,running,b.action,b.progress,b.combo)
 		if b.airborne>0:
 			hero.rotate_object_local(Vector3.RIGHT,-sin(PI*b.progress)*0.85)
-		if walking and b.action=="idle":
+		if walking and b.action=="idle" and b.jumping<=0:
 			hero.fit_ground(b.campaign.terrain,0,false,running>0)
 	var boss := b.boss
+	if enemy._kind!=Battle.Move.RIG[boss.weapon]:
+		enemy.build(Battle.Move.RIG[boss.weapon],3)
 	enemy.visible = boss.hp > 0 or boss.fall > 0
 	var boss_delta:=boss.pos-enemy.position
-	enemy.position = boss.pos
+	enemy.position = boss.pos+Vector3.UP*boss.leap()
+	enemy.form=boss.technique.variant if boss.technique else ""
 	enemy.basis = Basis(Vector3.UP,_yaw(boss,dt))
 	enemy.travel(boss_delta)
 	if boss.hp <= 0:
@@ -219,7 +226,10 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 		var phase := 0.4*(1-boss.wind/boss.telegraph) if boss.wind > 0 else 1-0.6*boss.recovery/Battle.BOSS_RECOVERY
 		if boss.dash>0:
 			phase=0.42
-		enemy.pose(t,0,"light",clampf(phase,0,1),5 if boss.followup else boss.style+1)
+		if boss.technique:
+			enemy.pose(t,0,boss.technique.mode,boss.pose_phase(),boss.technique.combo)
+		else:
+			enemy.pose(t,0,"light",clampf(phase,0,1),5 if boss.followup else boss.style+1)
 	else:
 		enemy.pose(t,1 if boss.moving else 0,"idle",0,1)
 	var shadows := 0
@@ -270,7 +280,7 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 			shadows+=1
 			continue
 		var detailed:=d2<(horse_dist if u.kind==3 else near_dist)
-		var kind:=0 if u.melee else u.kind
+		var kind:=u.profile
 		var id:=kind+(0 if detailed else 5)
 		if index>b.escort.first and index<=b.escort.first+b.escort.size:
 			id=15 if d2<near_dist else 16
@@ -343,20 +353,20 @@ func _draw_officer(u:Battle.Unit,t:float,dt:float)->void:
 	if not _officers.has(u.officer):
 		var model:=Actors.new()
 		add_child(model)
-		model.build(0 if u.kind==4 else 3)
+		model.build(Battle.Move.RIG[u.weapon],0 if u.kind==4 else 3)
 		_officers[u.officer]=model
 	var actor:Node3D=_officers[u.officer]
 	actor.visible=true
 	actor.travel(u.pos-actor.position)
-	actor.position=u.pos
+	actor.position=u.pos+Vector3.UP*u.leap()
+	actor.form=u.technique.variant if u.technique else ""
 	actor.rotation.y=_yaw(u,dt)
 	if u.hp<=0:
 		actor.pose(t,0,"dead",1-u.fall/0.55,1)
 	elif u.stun>0:
 		actor.pose(t,0,"hit",0.5,1)
 	elif u.wind>0 or u.recovery>0:
-		var progress:=0.4*(1-u.wind/u.telegraph) if u.wind>0 else 1-0.6*u.recovery/Battle.RECOVERY
-		actor.pose(t,0,"light",progress,1+(u.sequence%4))
+		actor.pose(t,0,u.technique.mode if u.technique else "light",u.pose_phase(),u.technique.combo if u.technique else 1)
 	else:
 		actor.pose(t,1 if u.moving else 0,"idle",0,1)
 
@@ -458,6 +468,15 @@ func _draw_fx(dt: float, menu: bool):
 			_contact_shadow(boot.to_global(Vector3(0,-0.387,-0.077)),Vector2(0.45,0.45),0.95)
 	else:
 		_strip(sim.player + Vector3.UP * 0.07,0.73,0.048,Color(SUN,0.68))
+	if sim.wind_shell>0 and sim.result=="":
+		var gust:=1.0-sim.wind_shell/0.56
+		var heading:=sim.speed.slide(Vector3.UP).normalized()
+		var origin:=sim.player+Vector3.UP*(1.05+sim.air_height)-heading*gust*1.35
+		for i in 7:
+			var layer:=float(i)/6
+			var radius:=(0.7+0.74*sin(PI*layer))*(0.55+0.7*gust)
+			var at:=origin+Vector3.UP*(layer-0.5)*2.2
+			_strip(at,radius,0.11*(1-gust),Color("a0fff6",0.84*(1-gust)),gust*9+i*2.4,4.2,0.23)
 	if sim.result == "":
 		for u in sim.threats:
 			if u.wind <= 0:
@@ -465,7 +484,7 @@ func _draw_fx(dt: float, menu: bool):
 			var ratio := 1.0-u.wind/u.telegraph
 			var ring := u.pos + Vector3.UP*0.13
 			var tint := SUN if u.wind > Battle.PARRY_WINDOW else RED
-			if u.kind == 2 and not u.melee:
+			if u.weapon==Battle.Move.Weapon.BOW:
 				_strip(u.aim+Vector3.UP*0.15,1.0,0.13,tint)
 			elif u.kind == 3 or (u==sim.boss and u.style==1):
 				for i in 7:
@@ -475,6 +494,8 @@ func _draw_fx(dt: float, menu: bool):
 			else:
 				var reach := u.range_of_attack()
 				var span := TAU if u.style==2 or (u.kind==1 and u.style==1) else 3.4
+				if u.technique:
+					span=2*acos(u.technique.spread)
 				var angle := atan2(u.face.x,-u.face.z)-span*0.5
 				_strip(ring,reach,0.16,tint,angle,span)
 				_strip(ring,reach*ratio,0.29,Color(tint,0.75),angle,span)

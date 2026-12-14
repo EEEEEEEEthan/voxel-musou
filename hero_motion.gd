@@ -95,6 +95,8 @@ class Frame:
 	var right:Transform3D
 	var left:Transform3D
 var _kind:int
+var costume:=0
+var form:=""
 var _body:MeshInstance3D
 var _head:MeshInstance3D
 var _hair:MeshInstance3D
@@ -123,7 +125,7 @@ func _bind_motion()->void:
 	_size=1.22 if _kind==ENEMY else 1.025
 	_distance=0
 	_direction=Vector3.FORWARD
-	_hair.position=[Vector3(0,0.471,0.391),Vector3(0,0.042,-0.342),Vector3(0,0.042,-0.342),Vector3(0,0.713,0.068),Vector3(0,0.779,0.089)][_kind]
+	_hair.position=[Vector3(0,0.471,0.391),Vector3(0,0.042,-0.342),Vector3(0,0.042,-0.342),Vector3(0,0.713,0.068),Vector3(0,0.779,0.089)][costume]
 	if is_instance_valid(_ghost):
 		_ghost.free()
 		_copies.clear()
@@ -291,9 +293,34 @@ func _sample(t:float,run:float,action:String,p:float,slot:int)->Frame:
 					lean-=0.66*finale
 					f.air+=0.44*finale
 					center.y+=0.44*finale
+		if form=="rush":
+			lean-=0.36*weight
+			f.step+=0.27*weight
+			center.z-=0.16*weight
+			angles.y+=(-28 if heavy else 19)*sin(PI*u)
+			if not heavy:
+				turn+=TAU*smoothstep(0.08,0.73,p)
+		elif form=="air":
+			f.knee+=0.31*weight
+			lean-=(0.42 if heavy else 0.19)*weight
+			if heavy:
+				angles.y=lerpf(79,-25,u)
+				center.y-=0.14*accent
+			else:
+				turn-=TAU*smoothstep(0.02,0.81,p)
 		right=right.lerp(angles,weight)
 		lag=weight*clampf(deg_to_rad(score[YAW].z-score[YAW].x)*0.32,-0.8,0.8)*sin(PI*smoothstep(start,0.87,p))
 		wind+=weight*(0.25+0.47*accent+minf(f.air,0.35))
+	elif action=="jump":
+		var lift:=sin(PI*p)
+		f.knee=0.46*lift
+		f.step=0.34*lift
+		f.wide=0.09*lift
+		lean-=0.21*lift
+		bank+=0.14*lift
+		right+=Vector2(28,-21)*lift
+		left+=Vector2(-31,26)*lift
+		wind+=0.63*lift
 	elif block:
 		yaw=deg_to_rad([-18,8,-26,0,39][_kind])
 		lean=-0.23
@@ -327,7 +354,7 @@ func _sample(t:float,run:float,action:String,p:float,slot:int)->Frame:
 	var ripple:=sin(t*5.6)*0.041+sin(beat-0.7)*0.052*pace
 	f.cloth=Vector3((-0.28-wind+ripple-lean*0.38)*(1.0-f.fall),-lag,0.115*f.stride-lag*0.21)
 	f.hem=Vector3((-0.124+sin(t*5.6-1.4)*0.112+f.stride*0.1)*(1.0-f.fall),-lag*0.22,lag*0.43)
-	match _kind:
+	match costume:
 		LIU:f.silk=Vector3(-0.43-wind+ripple,-lag,-0.125*f.stride)
 		GUAN,ZHANG:f.silk=Vector3(0.32+ripple-wind*0.17,0,0.09*f.stride-lag*0.58)
 		ENEMY,ZHAO:

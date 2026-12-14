@@ -1,6 +1,25 @@
 extends RefCounted
 
 ## 轻击的节拍、跨步、扇角和打点随武将变化。强击索引 0 为直出，1…4 为轻击段数。
+enum Weapon { PAIR, MOON, SERPENT, SILVER, HALBERD, SABER, SHIELD, BOW, LANCE, PIKE }
+const HERO_WEAPONS:=[Weapon.PAIR,Weapon.MOON,Weapon.SERPENT,Weapon.SILVER]
+const RIG:=[0,1,2,4,3]
+const TROOP_WEAPONS:=[Weapon.SABER,Weapon.SHIELD,Weapon.BOW,Weapon.LANCE,Weapon.PIKE,Weapon.HALBERD]
+const TROOP_PROFILE:={Weapon.SABER:0,Weapon.SHIELD:1,Weapon.BOW:2,Weapon.LANCE:3,Weapon.PIKE:4,Weapon.HALBERD:5}
+const ARSENAL:={
+	"张郃":Weapon.SILVER,"吕布":Weapon.HALBERD,"秦琪":Weapon.HALBERD,
+	"华雄":Weapon.MOON,"臧霸":Weapon.MOON,"韩福":Weapon.MOON,"王植":Weapon.MOON,
+	"胡轸":Weapon.SERPENT,"孔秀":Weapon.SERPENT,
+	"李肃":Weapon.PAIR,"卞喜":Weapon.PAIR,"夏侯恩":Weapon.PAIR,
+	"徐荣":Weapon.MOON,"魏续":Weapon.MOON,"蔡阳":Weapon.MOON,"文聘":Weapon.MOON,
+	"胡车儿":Weapon.SERPENT,"宋宪":Weapon.SERPENT,"杜远":Weapon.SERPENT,"曹纯":Weapon.SERPENT,
+	"李蒙":Weapon.PAIR,"侯成":Weapon.PAIR,"孟达":Weapon.PAIR,"焦触":Weapon.PAIR,
+	"黄盖":Weapon.MOON,"严纲":Weapon.MOON,"关平":Weapon.MOON,"刘封":Weapon.MOON,
+	"程普":Weapon.SERPENT,"田楷":Weapon.SERPENT,"周仓":Weapon.SERPENT,"糜芳":Weapon.SERPENT,
+	"韩当":Weapon.PAIR,"简雍":Weapon.PAIR}
+static func equipment(title:String)->int:
+	return ARSENAL.get(title,Weapon.SILVER)
+
 const LIGHT = [
 	["开门", "回锋", "燕返", "并莲"],
 	["撩云", "拦江", "转月", "断岳"],
@@ -33,6 +52,13 @@ const HEAVY = [
 	 [224,7.2,-1,2,1,0.62],[295,9.3,-0.21,10,3,0.81]],
 ]
 
+const SPRINT_LIGHT:=["逐风双剪","飞骑横断","奔雷突","流星赶月"]
+const SPRINT_HEAVY:=["破阵并莲","踏浪断江","猛虎撞阵","长虹贯日"]
+const AIR_LIGHT:=["凌空燕返","云中月","飞雷扫","穿云"]
+const AIR_HEAVY:=["双星坠","天门落","撼山","银龙坠"]
+var mode:String
+var combo:int
+var variant:=""
 var title: String
 var power: float
 var radius: float
@@ -41,7 +67,10 @@ var step: float
 var beats: int
 var duration: float
 
-func _init(hero: int, mode: String, combo: int):
+func _init(hero: int, action: String, branch: int, form:=""):
+	mode=action
+	combo=branch
+	variant=form
 	match mode:
 		"heavy":
 			title = BRANCH[hero][combo]
@@ -82,6 +111,26 @@ func _init(hero: int, mode: String, combo: int):
 	var original:=duration
 	duration=duration*1.18+(0.10 if mode=="light" else 0.06)
 	step*=original/duration
+	var heavy:=mode=="heavy"
+	if form=="rush":
+		title=SPRINT_HEAVY[hero] if heavy else SPRINT_LIGHT[hero]
+		duration=0.76 if heavy else 0.53
+		step=32 if heavy else 26
+		spread=0.46 if heavy else -0.18
+		power*=1.22
+		beats=1
+	elif form=="air":
+		title=AIR_HEAVY[hero] if heavy else AIR_LIGHT[hero]
+		duration=0.71 if heavy else 0.48
+		step=6 if heavy else 3
+		spread=-1 if heavy else -0.4
+		power*=1.17
+		beats=1
+
+func reach()->float:
+	if mode=="musou":
+		return radius
+	return minf(radius,5.2 if mode in ["heavy","counter"] else 3.85)
 
 func beat_time(i: int) -> float:
 	return 0.4 + i * (0.16 if beats == 3 else 0.27)
