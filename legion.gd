@@ -164,8 +164,8 @@ func build(b: Battle):
 	streak_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	sim.effect.connect(burst)
 
-func _flash(root: Node, on: bool):
-	for part in root.find_children("*","MeshInstance3D",true,false):
+func _flash(root: Actors, on: bool):
+	for part in root.solid_parts:
 		part.material_overlay = _hit_material if on else null
 
 func _spray(at:Vector3,dir:Vector3,strength:float)->void:

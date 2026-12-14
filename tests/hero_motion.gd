@@ -2,11 +2,26 @@ extends Node
 func _ready()->void:
 	var actor=load("res://actors.gd").new()
 	add_child(actor)
+	var army=load("res://legion.gd").new()
 	actor.position=Vector3(2,1,-4)
 	actor.rotation.y=0.79
 	var root_pose:Transform3D=actor.transform
 	for kind in [0,1,2,4]:
 		actor.build(kind)
+		actor.pose(0.31,0.4,"musou",0.4,0)
+		actor.set_stains(Vector2(0.4,0.5),kind)
+		army._flash(actor,true)
+		assert(actor._body.material_override is ShaderMaterial and actor._body.material_overlay!=null)
+		assert(actor._ghost.visible and actor._tint.albedo_color.a<0.2)
+		for copy in actor._copies:
+			assert(copy.material_override==actor._tint and copy.material_overlay==null,"残影被实体材质覆盖")
+		var ribbon_found:=false
+		for child in actor.get_children():
+			if child is MeshInstance3D and child.mesh==actor._trail:
+				ribbon_found=true
+				assert(child.get_active_material(0)==actor._ink and child.material_overlay==null,"刀光被实体材质覆盖")
+		assert(ribbon_found)
+		army._flash(actor,false)
 		actor.pose(0.31,0.4,"idle",0,0)
 		var rest:Transform3D=actor._body.transform
 		var silhouettes:Array[Transform3D]=[]
@@ -72,6 +87,7 @@ func _ready()->void:
 		bosses.append(actor._body.transform)
 		actor.pose(0,0,"light",1,combo)
 		assert(actor._trail.get_surface_count()==0)
+	army.free()
 	actor.free()
 	await get_tree().process_frame
 	get_tree().current_scene.quit_game()

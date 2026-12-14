@@ -67,6 +67,9 @@ class Bake:
 static var _parts := {}
 static var _troops := {}
 
+# 只登记实体部件。刀光和残影由动作系统创建，保留各自的透明材质。
+var solid_parts:Array[MeshInstance3D]=[]
+
 func _part(parent: Node3D, label: String, maker: Callable, side := 0) -> MeshInstance3D:
 	var key := str(_kind if label.begins_with("Blade") else appearance) + label
 	if not _parts.has(key):
@@ -78,6 +81,7 @@ func _part(parent: Node3D, label: String, maker: Callable, side := 0) -> MeshIns
 	node.mesh = _parts[key]
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(node)
+	solid_parts.append(node)
 	return node
 
 const STAIN_SHADER=preload("res://stains.gdshader")
@@ -96,7 +100,7 @@ func set_stains(amount:Vector2,pattern:int)->void:
 			mat.shader=STAIN_SHADER
 			mat.set_shader_parameter("head",is_head)
 			_stain_materials.append(mat)
-		for part in find_children("*","MeshInstance3D",true,false):
+		for part in solid_parts:
 			part.material_override=_stain_materials[int(part==_head)]
 	for mat in _stain_materials:
 		mat.set_shader_parameter("marks",marks)
@@ -104,6 +108,7 @@ func set_stains(amount:Vector2,pattern:int)->void:
 
 var appearance:=0
 func build(kind: int,skin:=-1) -> void:
+	solid_parts.clear()
 	_stain_materials.clear()
 	_marks=Vector3.ZERO
 	appearance=kind if skin<0 else skin
