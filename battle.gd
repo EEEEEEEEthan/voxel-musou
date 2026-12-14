@@ -320,6 +320,8 @@ var point := 0
 var elapsed := 0.0
 var result := ""
 var strike := 0.0
+var blood_time:=0.0
+var blood_seed:=0
 var impact := 0.0
 var blast := 0.0
 var finish := 0.0
@@ -425,7 +427,10 @@ func _damage(u: Unit, amount: float, impulse: Vector3, by_player: bool):
 			sound.emit("block")
 			effect.emit("spark",u.pos+Vector3.UP,u.face,1)
 	# 友军能协助牵制，最后一击留给玩家。
+	var previous_hp:=u.hp
 	u.hp = maxf(0.0 if by_player or u.kind != 5 else 1.0, u.hp - amount)
+	if not blocked and u.hp<previous_hp and player.distance_squared_to(u.pos)<32*32:
+		effect.emit("blood",u.pos+Vector3.UP,impulse,1.6 if u.hp<=0 else (1.0 if by_player else 0.5))
 	if by_player:
 		_combo()
 		u.flash = 0.091
@@ -473,6 +478,15 @@ func _cinematic(event: String, subject: Vector3, seconds: float, rate: float):
 	_slow = seconds
 	_slow_scale = rate
 
+func _wound(attacker:Unit,damage:float)->void:
+	if damage<=0:
+		return
+	hp=maxf(0,hp-damage)
+	blood_time=1.15
+	blood_seed+=1
+	var direction:=player-attacker.pos if attacker else -face
+	effect.emit("blood",player+Vector3.UP*(1.2+air_height),direction,1.5)
+
 func _incoming(attacker: Unit, damage: float):
 	if (air_height>1.2 and attacker and attacker.kind in [0,1,4] and attacker.officer=="") or hp <= 0 or action == "musou" or (campaign.duel and attacker != boss):
 		return
@@ -497,13 +511,13 @@ func _incoming(attacker: Unit, damage: float):
 		effect.emit("spark", player + Vector3.UP, face, 1)
 		rage = minf(100, rage + 2)
 		if attacker == boss and attacker.style == 2:
-			hp = maxf(0,hp-damage*0.25*build.taken)
+			_wound(attacker,damage*0.25*build.taken)
 			speed = -face * 24
 			impact = 0.65
 			_begin("hit",0.30)
 			message("架势被破")
 		return
-	hp = maxf(0, hp - damage*build.taken)
+	_wound(attacker,damage*build.taken)
 	invincible = 0.72
 	impact = 1.0
 	rage = minf(100, rage + 6)
@@ -1204,36 +1218,62 @@ func break_gate(power:float,radius:float)->bool:
 		to.x-=clampf(to.x,-3.85,3.85)
 		if to.length()>minf(radius+0.6,6.0) or face.dot(to.normalized())<-0.1:
 			continue
-		fort.hp=maxf(0,fort.hp-power)
-		effect.emit("spark",player+to+Vector3.UP*1.6,Vector3.BACK,5)
-		if fort.hp<=0:
-			campaign.terrain.refresh_fort(i)
-			fort.smash=0.7
-			effect.emit("slam",fort.gate,Vector3.FORWARD,6)
-			sound.emit("breach")
-			message(fort.title+"门已破 · 入砦夺旗")
-			_orders_in=0
+		_damage_gate(i,power)
 		return true
 	return false
+func _damage_gate(i:int,power:float)->void:
+	var fort=campaign.terrain.forts[i]
+	fort.hp=maxf(0,fort.hp-power)
+	effect.emit("spark",fort.gate+Vector3.UP*1.6,Vector3.BACK,5)
+	if fort.hp<=0:
+		campaign.terrain.refresh_fort(i)
+		fort.smash=0.7
+		effect.emit("slam",fort.gate,Vector3.FORWARD,6)
+		sound.emit("breach")
+		message(fort.title+"门已破 · 入砦夺旗")
+		_orders_in=0
+
+# 以实际到场的友军判定，排除倒地、被击飞和溃退中的士兵。
+func crew_at(target:Vector3,radius:float)->Unit:
+	for group in squads:
+		if not group.ally or group.departing or group.station>campaign.terrain.opened or (routed and group!=escort):
+			continue
+		for index in range(group.first,group.first+group.size):
+			var u:=units[index]
+			if u.hp>0 and u.kind==4 and u.stun<=0 and u.launch<=0 and u.pos.distance_squared_to(target)<=radius*radius:
+				return u
+	return null
+
+var _gate_tick:=0.0
 func _forts(dt:float)->void:
 	if campaign.duel:
 		return
+	_gate_tick-=dt
+	var assault:=_gate_tick<=0
+	if assault:
+		_gate_tick=1.2
 	for i in campaign.terrain.forts.size():
 		var fort=campaign.terrain.forts[i]
 		fort.smash=maxf(0,fort.smash-dt)
 		fort.sortie=maxf(0,fort.sortie-dt)
 		if fort.station>campaign.terrain.opened:
 			continue
+		if assault and not fort.ally and fort.hp>0 and crew_at(fort.gate,4.0):
+			_damage_gate(i,60)
 		if fort.hp<=0 and not fort.ally:
-			if player.distance_squared_to(fort.flag)<4.0*4.0:
+			var present:=player.distance_squared_to(fort.flag)<4.0*4.0
+			if present or crew_at(fort.flag,4.0):
 				fort.capture=minf(1.0,fort.capture+dt/fort.CAPTURE)
 			else:
 				fort.capture=maxf(0.0,fort.capture-dt*0.3)
 			if fort.capture>=1:
 				fort.ally=true
-				claimed=i
-				celebration=FANFARE
-				invincible=maxf(invincible,1.6)
+				if present:
+					claimed=i
+					celebration=FANFARE
+					invincible=maxf(invincible,1.6)
+				else:
+					message("友军已占领"+fort.title)
 				fort.timer=0.0
 				fort.sortie=0.0
 				effect.emit("triumph",fort.flag,face,14)
@@ -1445,6 +1485,23 @@ func _orders()->void:
 		if group.ally and group.alive>0 and not group.departing and (group==escort or not routed):
 			active_allies.append(n)
 	var destination:Vector3=campaign.destination(self)
+	# 分一队攻打附近据点，其他队伍继续推进主线。
+	var siege_team:Squad
+	var siege_goal:=Vector3.ZERO
+	var nearest:=55.0*55.0
+	for index in active_allies:
+		var team:=squads[index]
+		if team==escort or team.task!="" or team.riders:
+			continue
+		for fort in campaign.terrain.forts:
+			if fort.ally or fort.station>campaign.terrain.opened:
+				continue
+			var goal:Vector3=fort.gate+Vector3.BACK*1.5 if fort.hp>0 else fort.flag
+			var distance:=team.center.distance_squared_to(goal)
+			if distance<nearest:
+				nearest=distance
+				siege_team=team
+				siege_goal=goal
 	for n in squads.size():
 		var group:=squads[n]
 		if group.alive==0 or group.ally or (group.riders and group.charge>=0) or group.departing or group.station>campaign.terrain.opened:
@@ -1486,6 +1543,8 @@ func _orders()->void:
 		var target:=destination if group.ally else player
 		if group.ally and routed:
 			target=campaign.terrain.at(0,12)
+		elif group==siege_team and (group.opponent<0 or group.center.distance_squared_to(squads[group.opponent].center)>=64):
+			target=siege_goal
 		elif group.opponent>=0:
 			var other:=squads[group.opponent]
 			var gap:=group.center.distance_to(other.center)
@@ -1891,6 +1950,7 @@ func advance(real_dt:float,move:Vector3,held:Dictionary,tapped:Dictionary,update
 		if burst_time>=BURST_SHOT:
 			burst_time=0
 	strike = maxf(0, strike - real_dt * 4.0)
+	blood_time=maxf(0,blood_time-real_dt)
 	impact = maxf(0, impact - real_dt * 4.8)
 	blast = maxf(0, blast - real_dt / 1.18)
 	finish = maxf(0, finish - real_dt / 1.1)

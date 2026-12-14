@@ -553,6 +553,23 @@ func _capture_shot(b)->void:
 	mid(b.campaign.terrain.forts[b.claimed].title+"  ·  我军援兵出阵",0,77,22,JADE,5)
 	draw_set_transform(Vector2.ZERO)
 	mid("此阵地，被我占领了！",size.x*0.5,size.y*0.87,25,WHITE,5)
+func _blood_edges(seed_id:int,remaining:float)->void:
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=seed_id
+	var fade:=smoothstep(0,0.85,remaining)
+	for i in 6:
+		var side:=1 if i%2==0 else -1
+		var anchor:=Vector2(0 if side==1 else 1280,rng.randf_range(100,635))
+		for j in 16:
+			var v:=Vector2(rng.randf(),rng.randf_range(-1,1))
+			var p:=anchor+Vector2(side*v.x*165,v.y*82)
+			var r:=rng.randf_range(3,28)*(1.1-v.x)
+			p.y+=pow(1.15-remaining,2)*r*1.6
+			var color:=Color("890d1b",fade*(0.7-0.46*v.x))
+			draw_rect(Rect2(p,Vector2(r*side,r*1.3)).abs(),color)
+			if r>10:
+				draw_rect(Rect2(p+Vector2(r*side*0.3,r*1.3),Vector2(r*side*0.4,r*0.6)).abs(),color)
+
 func _hud():
 	if game.b.burst_time>0 and game.b.burst_time<game.b.FREEZE+0.38:
 		return
@@ -563,6 +580,8 @@ func _hud():
 		_capture_shot(b)
 		return
 	var near_fort:bool=not b.campaign.duel and _strongholds(b)
+	if b.blood_time>0:
+		_blood_edges(b.blood_seed,b.blood_time)
 	if b.impact > 0:
 		draw_rect(Rect2(0,0,1280,720),Color(RED,b.impact*0.16))
 	if b.pulse > 0:

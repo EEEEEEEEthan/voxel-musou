@@ -329,10 +329,10 @@ func damage_scale(b,by_player:bool)->float:
 	if b.stage==3 and b.point>=8:
 		return 1.3
 	return 1.0
-func _outpost(b,power:float,radius:float)->bool:
-	var east:bool=b.player.x>=0
+func _outpost(b,power:float,radius:float,origin:Vector3)->bool:
+	var east:bool=origin.x>=0
 	var p:=wing(east)
-	if b.player.distance_to(p)>minf(radius+0.5,6.5) or (drum if east else beacon)>=WING_POWER:
+	if origin.distance_to(p)>minf(radius+0.5,6.5) or (drum if east else beacon)>=WING_POWER:
 		return false
 	if east:
 		drum+=power
@@ -363,11 +363,12 @@ func _outpost(b,power:float,radius:float)->bool:
 		_say("军士：鼓旗尽折，西凉军两翼都断了！")
 	b.sound.emit("kill")
 	return true
-func strike(b,power:float,radius:float)->bool:
+func strike(b,power:float,radius:float,operator=null)->bool:
+	var origin:Vector3=b.player if operator==null else operator.pos
 	# 火台与守将可任选先后。先毁台能提前熄灭齐射，斩将不会自动清空守备。
 	if b.stage==2 and b.point in [2,4] and not fire_broken:
 		var post:=fire_post(b.point)
-		if b.player.distance_to(post)<=minf(radius+0.5,5.5):
+		if origin.distance_to(post)<=minf(radius+0.5,5.5):
 			_work+=power
 			b.effect.emit("spark",post+Vector3.UP,Vector3.UP,3.0)
 			if stockade:
@@ -379,13 +380,13 @@ func strike(b,power:float,radius:float)->bool:
 				_say("军士：火台已毁，箭雨停了！")
 				objective="%s · 斩%s  %d/6"%[STATIONS[b.point],COLUMN[b.point],b.point]
 			return true
-	if b.stage==1 and b.point<4 and _outpost(b,power,radius):
+	if b.stage==1 and b.point<4 and _outpost(b,power,radius,origin):
 		return true
 	if won or boss_active:
 		return false
 	var target:=destination(b)
-	var distance:float=b.player.distance_to(target)
-	var heavy:bool=b.action=="heavy" or b.action=="musou"
+	var distance:float=origin.distance_to(target)
+	var heavy:bool=operator!=null or b.action=="heavy" or b.action=="musou"
 	if b.stage==0 and b.point==2 and distance<=5 and heavy and ram_kick<=0:
 		ram_kick=0.54
 		ram_hits+=1
@@ -427,11 +428,12 @@ func _open(b)->void:
 	terrain.opened=_opened
 	b.sound.emit("kill")
 func _capture(b,dt:float,seconds:float)->bool:
-	if b.player.distance_to(destination(b))>4.8:
+	var target:=destination(b)
+	if b.player.distance_to(target)>4.8 and not b.crew_at(target,4.8):
 		return false
 	var pressure:=0
 	for u in b.units:
-		if u.hp>0 and u.kind!=4 and u.pos.distance_squared_to(b.player)<25:
+		if u.hp>0 and u.kind!=4 and u.pos.distance_squared_to(target)<25:
 			pressure+=1
 			if pressure>=6:
 				break
@@ -575,7 +577,8 @@ func _siege(b,dt:float)->void:
 				_say("军士：烽台已夺！靠近冲车，沿官道直抵城门！")
 				_recover(b,45)
 		1:
-			if b.player.distance_to(destination(b))>6.0:
+			var leading:bool=b.player.distance_to(destination(b))<=6.0
+			if not leading and not b.crew_at(destination(b),6.0):
 				return
 			var defenders:=0
 			for u in b.units:
@@ -583,7 +586,7 @@ func _siege(b,dt:float)->void:
 					defenders+=1
 					if defenders>=3:
 						break
-			ram_z=maxf(-437.5,ram_z-dt*(2.25 if defenders>=3 else 6.5))
+			ram_z=maxf(-437.5,ram_z-dt*(2.25 if defenders>=3 else (6.5 if leading else 3.6)))
 			progress=(-12.0-ram_z)/425.5
 			if intercept<INTERCEPTS.size() and ram_z<=INTERCEPTS[intercept][0]:
 				var encounter:Array=INTERCEPTS[intercept]
@@ -597,7 +600,7 @@ func _siege(b,dt:float)->void:
 			if ram_z<=-437.5:
 				b.point=2
 				progress=0
-				objective="冲车旁重击三次 · 撞开城门"
+				objective="友军可撞门 · 重击协助破关"
 				_say("军士：举槌！听将军号令，合力撞门！")
 		3:
 			if b.player.z<-443:
@@ -729,6 +732,22 @@ func _victory(b)->void:
 				_say("船家：关将军！船在这里，快上船！")
 		3:
 			_return_to_bridge(b)
+var _crew_wait:=0.0
+func _crew_action(b,dt:float)->void:
+	_crew_wait=maxf(0,_crew_wait-dt)
+	if _crew_wait>0 or duel:
+		return
+	var ram:bool=b.stage==0 and b.point==2
+	var post:bool=b.stage==2 and b.point in [2,4] and not fire_broken
+	if not (ram or post or (b.stage==1 and b.point in [0,2]) or (b.stage==3 and b.point in [2,10])):
+		return
+	var target:=fire_post(b.point) if post else destination(b)
+	var worker=b.crew_at(target,4.5)
+	if worker and strike(b,65,4.5,worker):
+		_crew_wait=2.0 if ram else 1.25
+	else:
+		_crew_wait=0.2
+
 func tick(b,dt:float)->void:
 	if won or b.hp<=0:
 		return
@@ -736,6 +755,7 @@ func tick(b,dt:float)->void:
 	if _timer<=0 and dialogue!="":
 		_say(_reply)
 	ram_kick=maxf(0,ram_kick-dt)
+	_crew_action(b,dt)
 	if b.stage==1:
 		_rockfall(b,dt)
 	_defense(b,dt)

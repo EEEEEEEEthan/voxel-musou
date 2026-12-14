@@ -9,6 +9,17 @@ const PALE = Color("fffcd5")
 
 var models: Array[MultiMesh] = []
 var shade: MultiMesh
+const BLOOD_CAP:=384
+class Drop:
+	var pos:Vector3
+	var velocity:Vector3
+	var width:float
+	var stain:=0.0
+	var tilt:=Basis.IDENTITY
+
+var blood:MultiMesh
+var drops:Array[Drop]=[]
+var _cursor:=0
 var particles: MultiMesh
 var standards:MultiMesh
 var streak := ImmediateMesh.new()
@@ -120,6 +131,7 @@ func build(b: Battle):
 	glowing.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	cube.material = glowing
 	particles = _batch(cube, 700, true)
+	blood=_batch(cube,BLOOD_CAP,true)
 	var cloth:=BoxMesh.new()
 	var fabric:=StandardMaterial3D.new()
 	fabric.vertex_color_use_as_albedo=true
@@ -140,7 +152,57 @@ func _flash(root: Node, on: bool):
 	for part in root.find_children("*","MeshInstance3D",true,false):
 		part.material_overlay = _hit_material if on else null
 
+func _spray(at:Vector3,dir:Vector3,strength:float)->void:
+	var axis:=dir.slide(Vector3.UP).normalized()
+	if axis.is_zero_approx():
+		axis=Vector3.FORWARD
+	for i in ceili(strength*8):
+		if drops.size()<BLOOD_CAP:
+			drops.append(Drop.new())
+		var drop:=drops[_cursor]
+		_cursor=(_cursor+1)%BLOOD_CAP
+		drop.pos=at+Vector3.UP*_rng.randf_range(-0.24,0.32)
+		drop.velocity=axis.rotated(Vector3.UP,_rng.randf_range(-1.15,1.15))*_rng.randf_range(1.2,4.6)
+		drop.velocity.y=_rng.randf_range(0.4,4.2)
+		drop.width=_rng.randf_range(0.044,0.104)
+		drop.stain=0
+
+func _draw_blood(dt:float)->void:
+	var count:=0
+	var land=sim.campaign.terrain
+	for drop in drops:
+		if drop.stain<0:
+			continue
+		if drop.stain==0:
+			drop.velocity.y-=19*dt
+			drop.pos+=drop.velocity*dt
+			var floor_y:float=land.height(drop.pos)+0.035
+			if drop.pos.y<=floor_y:
+				drop.pos.y=floor_y
+				drop.tilt=Basis(land.ground_tilt(drop.pos))*Basis(Vector3.UP,atan2(drop.velocity.x,drop.velocity.z))
+				drop.stain=4.0
+		var w:=drop.width
+		var basis:Basis
+		var tint:Color
+		if drop.stain>0:
+			w*=smoothstep(0,1,drop.stain)
+			basis=drop.tilt.scaled_local(Vector3(w*1.8,0.015,w*3))
+			tint=Color("53131b").lerp(Color("991824"),drop.stain/4)
+			drop.stain-=dt
+			if drop.stain<=0:
+				drop.stain=-1
+		else:
+			basis=Basis.looking_at(drop.velocity).scaled_local(Vector3(w,w,2.4*w))
+			tint=Color("cd1827") if w>0.07 else Color("8f0717")
+		blood.set_instance_transform(count,Transform3D(basis,drop.pos))
+		blood.set_instance_color(count,tint)
+		count+=1
+	blood.visible_instance_count=count
+
 func burst(mode: String, at: Vector3, dir: Vector3, radius: float):
+	if mode=="blood":
+		_spray(at,dir,radius)
+		return
 	var color := [SUN, JADE, Color("ff8642"), Color("70d9ff")][sim.hero] as Color
 	if mode == "triumph":
 		color = SUN
@@ -438,6 +500,7 @@ func _contact_shadow(center: Vector3, radius: Vector2, strength: float):
 		prev = p
 
 func _draw_fx(dt: float, menu: bool):
+	_draw_blood(dt)
 	var j := 0
 	for i in range(shards.size()-1,-1,-1):
 		var s: Array = shards[i]
