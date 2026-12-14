@@ -172,6 +172,16 @@ func _rolling_stone(c,t:float)->void:
 			point.y=_terrain.height(point)+0.17
 			_light(point,Vector3(0.18,0.13,0.72),FIRE if sin(t*9-i)>0 else GOLD,Basis.looking_at(axis))
 	var rot:=Basis(side,f*(0.4+0.6*f)*12)
+	if c.rolling_log:
+		p.y+=0.84
+		var spin:=Basis(side,f*(0.4+0.6*f)*17)*Basis(side,Vector3.UP,axis)
+		for j in 3:
+			_box(p,0,0,0,3.18,1.58,0.88,WOOD.lightened(0.07*j),spin*Basis(Vector3.RIGHT,PI*j/3))
+		for sign_x in [-1,1]:
+			var band:Vector3=p+side*sign_x*1.14
+			for j in 3:
+				_box(band,0,0,0,0.18,1.65,0.95,INK,spin*Basis(Vector3.RIGHT,PI*j/3))
+		return
 	p.y+=1.22
 	_box(p,0,0,0,2.15,1.9,2.0,Color("453947"),rot)
 	_box(p,0,0,0,1.68,2.28,1.76,Color("746368"),rot)

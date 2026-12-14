@@ -1,0 +1,7 @@
+Flare Game contributors, Fantasycore sound effects
+https://github.com/flareteam/flare-game/tree/c641d2ac2801617f6be3e327454de39250d489b9/mods/fantasycore/soundfx
+Credits: https://github.com/flareteam/flare-game/blob/c641d2ac2801617f6be3e327454de39250d489b9/CREDITS.txt
+effort.ogg from male_hit.ogg (mono mix, gain and fade)
+warcry.ogg from powers/warcry.ogg (trim, gain and fade)
+Original and adapted sound files licensed under Creative Commons Attribution-ShareAlike 3.0 Unported.
+https://creativecommons.org/licenses/by-sa/3.0/

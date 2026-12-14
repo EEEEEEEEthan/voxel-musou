@@ -161,7 +161,18 @@ func _check_hazards(stage:int,field)->void:
 		for i in 30:
 			c.tick(b,0.1)
 		assert(b.hp<health and c.rock_hit)
+		assert(b.airborne>0 and b.flight.z>0 and foe.launch>0,"落石应沿坡击飞玩家与士兵")
 		assert(foe.hp<previous and foe.hp>0 and 1 in c.rock_victims)
+		c.tick(b,3.0)
+		assert(c.rolling_log)
+		b.airborne=0
+		b.invincible=0
+		b.action="idle"
+		c.tick(b,0.1)
+		field.tick(1,0,b)
+		for i in 30:
+			c.tick(b,0.1)
+		assert(b.airborne>0 and c.rock_hit,"滚木同样击飞玩家")
 		b.player=c.wing(true)
 		b.action="heavy"
 		c.strike(b,c.WING_POWER*2,5)

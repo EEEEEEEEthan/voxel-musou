@@ -414,8 +414,8 @@ func _blade(a: Bake, s: int) -> void:
 
 # 每类每档只生成一次，包含坐骑在内均可直接作为 MultiMesh 的原型。
 const STRIDE_FRAMES:=10
-static func troop(kind:int,far:bool,escort:=false,elite:=false,stride:=-1,split:=false)->Mesh:
-	var id:=(1000 if split else 0)+kind+(5 if far else 0)+(10 if escort else 0)+(20 if elite else 0)+40*(stride+1)
+static func troop(kind:int,far:bool,escort:=false,elite:=false,stride:=-1,split:=false,wall:=false)->Mesh:
+	var id:=(2000 if wall else 0)+(1000 if split else 0)+kind+(5 if far else 0)+(10 if escort else 0)+(20 if elite else 0)+40*(stride+1)
 	if _troops.has(id):
 		return _troops[id]
 	var a := Bake.new()
@@ -469,7 +469,13 @@ static func troop(kind:int,far:bool,escort:=false,elite:=false,stride:=-1,split:
 		a.b(iron, 0, y+1.687, 0, 0.51, 0.211, 0.493)
 		a.b(cloth, 0, y+1.628, 0, 0.586, 0.071, 0.567)
 		a.b(accent, 0, y+1.83, 0.057, 0.126, 0.169, 0.236)
-		if kind == 1:
+		if wall:
+			a.b(INK,0,1.14,-0.60,1.48,1.78,0.16)
+			a.b(cloth,0,1.14,-0.71,1.32,1.62,0.08)
+			a.b(BRONZE,0,1.14,-0.78,0.13,1.66,0.09)
+			a.b(GOLD,0,1.14,-0.85,0.46,0.46,0.12,PI/4)
+			a.b(GOLD,0,1.97,-0.74,1.46,0.10,0.14)
+		elif kind == 1:
 			a.b(INK, 0.286, y+0.907, -0.496, 0.731, 1.118, 0.158)
 			a.b(cloth, 0.286, y+0.907, -0.577, 0.592, 0.979, 0.047)
 			a.b(BRONZE, 0.286, y+0.907, -0.615, 0.079, 1.086, 0.044)

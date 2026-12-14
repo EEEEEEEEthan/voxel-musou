@@ -55,6 +55,7 @@ var intercept:=0
 var ram_kick:=0.0
 var rock_time:=-1.0
 var rock_hit:=false
+var rolling_log:=false
 var rock_victims:=PackedInt32Array()
 var salvo_from:=PackedVector3Array()
 var volley:=0.0
@@ -461,6 +462,7 @@ func _rockfall(b,dt:float)->void:
 	if previous>=ROCK_DELAY+ROCK_TRAVEL:
 		if rock_time>=ROCK_DELAY+ROCK_TRAVEL+2:
 			rock_time=-1
+			rolling_log=not rolling_log
 		return
 	var before:=rock_position(previous)
 	if rock_time<ROCK_DELAY:
@@ -469,8 +471,7 @@ func _rockfall(b,dt:float)->void:
 	var nearest:=Geometry3D.get_closest_point_to_segment(b.player,before,after) if before!=after else after
 	if not rock_hit and nearest.distance_squared_to(b.player)<3.24:
 		rock_hit=true
-		b._incoming(null,28)
-		b.effect.emit("slam",nearest,Vector3.UP,2.0)
+		b._impact(null,Vector3(-3.5,0,14.5).normalized(),28)
 	if after==before:
 		return
 	for i in b.units.size():
@@ -482,7 +483,10 @@ func _rockfall(b,dt:float)->void:
 		var hit:=Geometry3D.get_closest_point_to_segment(unit.pos,before,after)
 		if hit.distance_squared_to(unit.pos)<3.24:
 			rock_victims.append(i)
-			b._damage(unit,48,Vector3(-2,0,9),false)
+			b._damage(unit,48,Vector3(-5,0,21),false)
+			if unit.hp>0:
+				unit.launch=0.55
+				unit.stun=maxf(unit.stun,0.55)
 			b.effect.emit("spark",unit.pos+Vector3.UP,Vector3.UP,1.5)
 func _in_barrage(p:Vector3)->bool:
 	return absf(p.x)<6 and p.z<=2 and p.z>=-31
@@ -778,6 +782,7 @@ func snapshot()->Dictionary:
 	data.map_revision=4
 	data.intercept=intercept
 	data.rock_time=rock_time
+	data.rolling_log=rolling_log
 	data.rock_hit=rock_hit
 	data.rock_victims=rock_victims.duplicate()
 	data.salvo_from=salvo_from.duplicate()
@@ -791,6 +796,7 @@ func restore(b,data:Dictionary)->void:
 		set(field,data[field])
 	_boss_health=data.boss_health
 	rock_time=data.get("rock_time",-1.0)
+	rolling_log=data.get("rolling_log",false)
 	rock_hit=data.get("rock_hit",false)
 	rock_victims=data.get("rock_victims",PackedInt32Array())
 	salvo_from=data.get("salvo_from",PackedVector3Array())

@@ -28,6 +28,8 @@ var _boss_flash := false
 var _feet := 0.0
 var _gallop:=0
 var _swing:=0
+var _wall:=0
+var _officers:Dictionary={}
 var _arms:Array[MultiMesh]=[]
 var _props:Array[MultiMesh]=[]
 
@@ -83,11 +85,11 @@ func build(b: Battle):
 	models.append(_batch(Actors.troop(4,false,true),Battle.ESCORT_SIZE))
 	models.append(_batch(Actors.troop(4,true,true),Battle.ESCORT_SIZE))
 	for kind in 5:
-		models.append(_batch(Actors.troop(kind,false,false,true),ceili(float(Battle.UNIT_CAP)/Battle.SQUAD_SIZE)))
+		models.append(_batch(Actors.troop(kind,false,false,true),(ceili(float(Battle.UNIT_CAP)/Battle.SQUAD_SIZE)+14)))
 	_gallop=models.size()
 	for elite:bool in [false,true]:
 		for step in Actors.STRIDE_FRAMES:
-			models.append(_batch(Actors.troop(3,false,false,elite,step),ceili(float(Battle.UNIT_CAP)/Battle.SQUAD_SIZE) if elite else Battle.UNIT_CAP))
+			models.append(_batch(Actors.troop(3,false,false,elite,step),(ceili(float(Battle.UNIT_CAP)/Battle.SQUAD_SIZE)+14) if elite else Battle.UNIT_CAP))
 	_swing=models.size()
 	for team in 3:
 		_arms.append(_batch(Actors.swing_arm(team>0),Battle.UNIT_CAP))
@@ -96,6 +98,8 @@ func build(b: Battle):
 		for kind:int in [0,1,4,4]:
 			var guard:bool=(models.size()-_swing)%4==3
 			models.append(_batch(Actors.troop(kind,false,guard,elite,-1,true),Battle.UNIT_CAP))
+	_wall=models.size()
+	models.append(_batch(Actors.troop(1,false,false,false,-1,false,true),Battle.UNIT_CAP))
 	hero = Actors.new()
 	enemy = Actors.new()
 	add_child(hero)
@@ -121,7 +125,7 @@ func build(b: Battle):
 	fabric.vertex_color_use_as_albedo=true
 	fabric.specular_mode=BaseMaterial3D.SPECULAR_DISABLED
 	cloth.material=fabric
-	standards=_batch(cloth,ceili(float(Battle.UNIT_CAP)/Battle.SQUAD_SIZE)*7,true)
+	standards=_batch(cloth,(ceili(float(Battle.UNIT_CAP)/Battle.SQUAD_SIZE)+14)*7,true)
 	var fx := MeshInstance3D.new()
 	fx.mesh = streak
 	fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -242,6 +246,8 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 	var near_dist := 16*16 if high else 10*10
 	var horse_dist:=46*46 if high else 26*26
 	var swings:=[0,0,0]
+	for actor in _officers.values():
+		actor.visible=false
 	var index := 0
 	for u in b.units:
 		index += 1
@@ -258,6 +264,11 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 			var a := (u.pos - b.player).slide(Vector3.UP)
 			if a.dot(ray)>0 and absf(a.cross(side).y)<1.25:
 				continue
+		if u.officer!="" and d2<48*48:
+			_draw_officer(u,t,dt)
+			_shadow(u.pos,shadows,1.5)
+			shadows+=1
+			continue
 		var detailed:=d2<(horse_dist if u.kind==3 else near_dist)
 		var kind:=0 if u.melee else u.kind
 		var id:=kind+(0 if detailed else 5)
@@ -281,6 +292,9 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 			basis = basis*Basis(Vector3.RIGHT,0.58)
 		elif u.stun > 0:
 			basis = basis * Basis(Vector3.RIGHT, 0.45)
+		elif u.braced:
+			id=_wall
+			basis*=Basis(Vector3.RIGHT,-0.08)
 		elif kind in [0,1,4] and d2<28*28 and (u.wind>0 or u.recovery>0) and u.flash<=0:
 			var team:=2 if id in [15,16] else (1 if kind==4 else 0)
 			id=_swing+(team+1 if team else kind)+(4 if u.elite else 0)
@@ -308,8 +322,6 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 			p.y += absf(sin(phase))*0.09
 			if id < 5:
 				basis = basis * Basis(Vector3.FORWARD,sin(phase)*0.075)
-		elif u.wait > 1.25 and id < 5:
-			basis = basis * Basis(Vector3.RIGHT,-0.21)
 		var stature:=1.02 if u.elite else 0.91
 		models[id].set_instance_transform(count[id],Transform3D(basis.scaled_local(Vector3.ONE*stature),p))
 		count[id] += 1
@@ -326,6 +338,27 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 	shade.visible_instance_count = shadows
 	_standards(t,camera)
 	_draw_fx(dt,menu)
+
+func _draw_officer(u:Battle.Unit,t:float,dt:float)->void:
+	if not _officers.has(u.officer):
+		var model:=Actors.new()
+		add_child(model)
+		model.build(0 if u.kind==4 else 3)
+		_officers[u.officer]=model
+	var actor:Node3D=_officers[u.officer]
+	actor.visible=true
+	actor.travel(u.pos-actor.position)
+	actor.position=u.pos
+	actor.rotation.y=_yaw(u,dt)
+	if u.hp<=0:
+		actor.pose(t,0,"dead",1-u.fall/0.55,1)
+	elif u.stun>0:
+		actor.pose(t,0,"hit",0.5,1)
+	elif u.wind>0 or u.recovery>0:
+		var progress:=0.4*(1-u.wind/u.telegraph) if u.wind>0 else 1-0.6*u.recovery/Battle.RECOVERY
+		actor.pose(t,0,"light",progress,1+(u.sequence%4))
+	else:
+		actor.pose(t,1 if u.moving else 0,"idle",0,1)
 
 func _standards(t:float,camera:Camera3D)->void:
 	var n:=0

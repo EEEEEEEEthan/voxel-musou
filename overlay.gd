@@ -308,6 +308,11 @@ func _battle_map()->void:
 		var label:String=fort.title+(" · 我军" if fort.ally else (" · 破门" if fort.hp>0 else " · 夺旗"))
 		_map_label(pos,label,side,tint)
 		_fort_icon(pos,tint)
+	for group in b.squads:
+		var leader=b.units[group.first]
+		if leader.hp>0 and leader.officer!="" and not b.campaign.duel:
+			var pin:=shift+Vector2(leader.pos.x,leader.pos.z)*zoom
+			_map_label(pin,leader.officer+" · "+group.task,-1 if group.ally else 1,JADE if group.ally else RED)
 	var target:Vector3=b.campaign.destination(b)
 	var goal:=shift+Vector2(target.x,target.z)*zoom
 	var cursor:Vector3=b.player
@@ -424,7 +429,7 @@ func _radar():
 		var d:=(Vector2(group.center.x,group.center.z)-origin).rotated(angle)*0.81
 		if d.length_squared()<77*77:
 			var tint:=JADE if group.ally else Color("f4523a")
-			if group==b.escort:
+			if group==b.escort or b.units[group.first].officer!="":
 				draw_arc(c+d,4.4,0,TAU,16,GOLD,1.2,true)
 			draw_circle(c+d,1.9,tint)
 			if group.opponent>=0 and not group.marching:
@@ -651,6 +656,18 @@ func _threats():
 	var b = game.b
 	var cam = game.camera
 	var count := 0
+	for group in b.squads:
+		if group.task=="" or b.campaign.duel:
+			continue
+		var leader=b.units[group.first]
+		if leader.officer=="" or leader.hp<=0 or leader.pos.distance_squared_to(b.player)>38*38:
+			continue
+		var above:Vector3=leader.pos+Vector3.UP*3.7
+		if cam.is_position_in_frustum(above):
+			var pos:Vector2=cam.unproject_position(above)
+			var color:=JADE if group.ally else RED
+			mid(leader.officer+" · "+group.task,pos.x,pos.y,16,color,4)
+			bar(pos.x-43,pos.y+5,86,5,leader.hp/(650.0 if group.ally else 820.0+55*b.stage),color)
 	for unit in b.threats:
 		if unit.wind<=0 or unit.hp<=0 or (count>=5 and unit!=b.boss):
 			continue
