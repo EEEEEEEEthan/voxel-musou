@@ -41,10 +41,16 @@ func _ready()->void:
 			b._next_beat=beat
 			b._attack()
 		var origin:=u.pos
+		var peak:=0.0
 		for i in 20:
+			peak=maxf(peak,u.launch_height())
 			b._advance_unit(1,u,1.0/60)
-		print(cmd," 击退距离 ",origin.distance_to(u.pos))
+		print(cmd," 高度 ",peak," 击退距离 ",origin.distance_to(u.pos))
 		check(origin.distance_to(u.pos)>5,"强击退实际位移")
+		check(peak>1.8 and u.launch_height()<peak and u.stun>0,"腾空后开始下落")
+		for i in 14:
+			b._advance_unit(1,u,1.0/60)
+		check(u.launch_height()==0 and u.stun==0,"落地恢复行动")
 	var shield:=Battle.Unit.new(1,b.player+b.face*2,0)
 	shield.face=-b.face
 	shield.braced=true
@@ -54,7 +60,7 @@ func _ready()->void:
 	for beat in b.move_set.beats:
 		b._next_beat=beat
 		b._attack()
-	check(shield.hp>full*0.9 and shield.recoil.is_zero_approx(),"正面盾墙抵挡无双各段")
+	check(shield.hp>full*0.9 and shield.launch==0 and shield.recoil.is_zero_approx(),"正面盾墙抵挡无双各段")
 	_guards(b)
 	print("破风、击退和亲卫测试，失败 ",failures)
 	await get_tree().process_frame

@@ -169,6 +169,12 @@ class Unit:
 	var flash := 0.0
 	var sequence := 0
 	var launch := 0.0
+	var launch_peak:=1.85
+
+	func launch_height()->float:
+		var phase:=clampf(launch/0.55,0,1)
+		return launch_peak*4.0*phase*(1.0-phase)
+
 	var aim := Vector3.ZERO
 	var followup := false
 
@@ -200,7 +206,7 @@ class Unit:
 	func snapshot() -> Array:
 		return [pos, face, hp, wait, wind, dash, stun, recoil, moving, target, fall,
 			style,telegraph,recovery,flash,sequence,launch,aim,followup,kind,elite,melee,officer,braced,shield_slot,gear,beat,
-			[technique.mode,technique.combo,technique.variant] if technique else [],takedowns,wounds]
+			[technique.mode,technique.combo,technique.variant] if technique else [],takedowns,wounds,launch_peak]
 
 	func restore(row: Array):
 		intercept=-2
@@ -224,6 +230,7 @@ class Unit:
 		flash = row[14]
 		sequence = row[15]
 		launch = row[16]
+		launch_peak=row[30] if row.size()>30 else 1.85
 		aim = row[17]
 		followup = row[18]
 		kind = row[19]
@@ -428,7 +435,7 @@ func _combo():
 		_rage_budget -= gain
 		rage = minf(100.0, rage + gain)
 
-func _damage(u: Unit, amount: float, impulse: Vector3, by_player: bool, source:Unit=null):
+func _damage(u: Unit, amount: float, impulse: Vector3, by_player: bool, source:Unit=null, lift:=0.0):
 	if u.hp <= 0:
 		return
 	if u == boss:
@@ -494,9 +501,10 @@ func _damage(u: Unit, amount: float, impulse: Vector3, by_player: bool, source:U
 	elif u.kind == 5 and (amount < 140 or u.wind > 0 or u.dash > 0):
 		return
 	u.stun = maxf(u.stun,0.18 if u.kind==5 or u.elite else 0.35)
-	if by_player and u != boss and action == "heavy" and combo in [1,4]:
+	if by_player and u != boss and (lift>0 or (action=="heavy" and form!="rush" and combo in [1,4])):
+		u.launch_peak=lift if lift>0 else 1.85
 		u.launch = 0.55
-		u.stun = 0.55
+		u.stun = maxf(u.stun,0.55)
 	u.wind = 0
 	u.recovery=0
 	u.dash = 0
@@ -657,7 +665,12 @@ func _attack():
 			damage*=0.24
 			if form!="rush":
 				push=3
-		_damage(u,damage,d*(push if last else (2.0 if u.braced else -2.0)),true)
+		var lift:=0.0
+		if last and (special or form=="rush"):
+			lift=3.2 if special else (2.6 if heavy else 1.9)
+			if u.elite:
+				lift*=0.65
+		_damage(u,damage,d*(push if last else (2.0 if u.braced else -2.0)),true,null,lift)
 	if break_gate(power,radius) or ((stage!=3 or last) and campaign.strike(self,power,radius)):
 		_combo()
 	if hits > old:

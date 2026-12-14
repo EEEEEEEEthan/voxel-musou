@@ -391,10 +391,11 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 			var f := 1-(u.fall-end_time*0.75)/0.55
 			p += u.recoil * minf(0.2,end_time*0.5)
 			basis = basis * Basis(Vector3.RIGHT, f * 4.1)
-			p.y += sin(f*PI) * 2.0 + f * 0.55
+			p.y += sin(f*PI) * (u.launch_peak if u.launch>0 else 2.0) + f * 0.55
 		elif u.launch > 0:
-			p.y += sin(u.launch*PI/0.55)*1.85
-			basis = basis*Basis(Vector3.RIGHT,0.58)
+			var height:=u.launch_height()
+			p.y += height
+			basis *= Basis(Vector3.RIGHT,0.45+height*0.25)
 		elif u.stun > 0:
 			basis = basis * Basis(Vector3.RIGHT, 0.45)
 		elif u.braced:
@@ -458,7 +459,7 @@ func _draw_officer(u:Battle.Unit,t:float,dt:float)->void:
 	actor.set_stains(u.stains(),abs(u.officer.hash()))
 	actor.visible=true
 	actor.travel(u.pos-actor.position)
-	actor.position=u.pos+Vector3.UP*u.leap()
+	actor.position=u.pos+Vector3.UP*(u.launch_height() if u.launch>0 else u.leap())
 	actor.form=u.technique.variant if u.technique else ""
 	actor.rotation.y=_yaw(u,dt)
 	if u.hp<=0:

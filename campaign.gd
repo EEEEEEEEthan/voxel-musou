@@ -490,6 +490,7 @@ func _rockfall(b,dt:float)->void:
 			rock_victims.append(i)
 			b._damage(unit,48,Vector3(-5,0,21),false)
 			if unit.hp>0:
+				unit.launch_peak=1.85
 				unit.launch=0.55
 				unit.stun=maxf(unit.stun,0.55)
 			b.effect.emit("spark",unit.pos+Vector3.UP,Vector3.UP,1.5)
