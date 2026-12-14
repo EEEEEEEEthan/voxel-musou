@@ -54,6 +54,25 @@ func _yaw(u:Battle.Unit,dt:float)->float:
 		u.visual_yaw=rotate_toward(u.visual_yaw,eased,dt*8.5)
 	return u.visual_yaw
 
+var _pike:=0
+var _gold:MultiMesh
+var _lit:=0
+
+# 贴着武器的发光体从根部长到尖端，外层为较淡的光晕。
+func _charge_light(frame:Transform3D,root:Vector3,tip:Vector3,width:float,depth:float,amount:float)->void:
+	if amount<=0 or _lit+2>_gold.instance_count:
+		return
+	var axis:=tip-root
+	var length:=axis.length()*amount
+	var tilt:=Basis(Vector3.BACK,atan2(-axis.x,axis.y))
+	var mid:=root+axis*(amount*0.5)
+	for halo in [false,true]:
+		var pad:=0.105 if halo else 0.0
+		var shape:=tilt.scaled_local(Vector3(width+pad,length+pad,depth+pad))
+		_gold.set_instance_transform(_lit,frame*Transform3D(shape,mid))
+		_gold.set_instance_color(_lit,Color(1,0.68,0.025,0.19 if halo else 0.94))
+		_lit+=1
+
 func _swing_pose(u:Battle.Unit,body:Transform3D,team:int,n:int)->void:
 	var wind:=1.0-u.wind/maxf(0.01,u.telegraph) if u.wind>0 else 1.0
 	var recover:=1.0-u.recovery/Battle.RECOVERY if u.wind<=0 else 0.0
@@ -65,10 +84,34 @@ func _swing_pose(u:Battle.Unit,body:Transform3D,team:int,n:int)->void:
 	var hand:=Vector3(-0.391,0.934,-0.343)
 	var swing:=Basis(Vector3.UP,cut*(0.32 if u.style else 1.05))*Basis(Vector3.RIGHT,cut*0.67)
 	swing=swing.scaled_local(Vector3(1,1,1+0.68*strike*settle))
+	var rest:=Actors.READY_PIKE if team>0 else Actors.READY_BLADE
+	var blade:=Basis(Vector3.UP,cut*1.1+0.52*strike*settle)*Basis(Vector3.RIGHT,lerpf(rest,-1.55 if u.style else -1.94,strike*settle)+cut*0.66)
+	var heavy:=u.troop_heavy() and (u.wind>0 or u.recovery>0)
+	if u.wind<=0 and u.recovery<=0:
+		swing=Basis.IDENTITY
+		blade=Basis(Vector3.RIGHT,rest)
+	elif heavy:
+		var ready:=smoothstep(0,0.48,wind)*clampf(u.recovery/0.46 if u.wind<=0 else 1.0,0,1)
+		var drive:=smoothstep(0.70,1.0,wind)
+		if u.profile==0:
+			swing=Basis(Vector3.RIGHT,ready*(2.1-1.85*drive))
+			blade=Basis(Vector3.RIGHT,lerpf(rest,0.64-2.26*drive,ready))
+		elif u.profile==4:
+			swing=Basis(Vector3.RIGHT,ready*0.28).scaled_local(Vector3(1,1,1+drive*ready))
+			blade=Basis(Vector3.RIGHT,lerpf(rest,-1.23,ready))
+		else:
+			swing=Basis(Vector3.UP,ready*0.8)
+			blade=Basis(Vector3.RIGHT,rest+ready*0.4)
 	var arm:=Transform3D(swing,elbow-swing*elbow)
-	var blade:=Basis(Vector3.UP,cut*1.1+0.52*strike*settle)*Basis(Vector3.RIGHT,-strike*settle*(1.55 if u.style else 1.94))
+	var prop:=body*Transform3D(blade,arm*hand-blade*hand)
 	_arms[team].set_instance_transform(n,body*arm)
-	_props[team].set_instance_transform(n,body*Transform3D(blade,arm*hand-blade*hand))
+	_props[team].set_instance_transform(n,prop)
+	if heavy and u.wind>0:
+		var fill:=smoothstep(0,0.70,wind)
+		match u.profile:
+			1:_charge_light(body,Vector3(0.286,0.45,-0.61),Vector3(0.286,1.58,-0.61),0.75,0.23,fill)
+			4:_charge_light(prop,Vector3(-0.33,0.22,-0.323),Vector3(-0.53,2.34,-0.323),0.128,0.12,fill)
+			0:_charge_light(prop,Vector3(-0.4,1.16,-0.329),Vector3(-0.58,1.92,-0.329),0.205,0.12,fill)
 
 
 var _troop_stains:=ShaderMaterial.new()
@@ -118,8 +161,18 @@ func build(b: Battle):
 		for step in Actors.STRIDE_FRAMES:
 			models.append(_troop(Actors.troop(3,false,false,elite,step),(ceili(float(Battle.UNIT_CAP)/Battle.SQUAD_SIZE)+14) if elite else Battle.UNIT_CAP))
 	_swing=models.size()
-	for team in 3:
-		_arms.append(_batch(Actors.swing_arm(team>0),Battle.UNIT_CAP))
+	var gold:=StandardMaterial3D.new()
+	gold.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	gold.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	gold.vertex_color_use_as_albedo=true
+	gold.emission_enabled=true
+	gold.emission=Color(1.0,0.53,0.0)
+	gold.emission_energy_multiplier=2.2
+	var light_box:=BoxMesh.new()
+	light_box.material=gold
+	_gold=_batch(light_box,Battle.UNIT_CAP*2,true)
+	for team in 4:
+		_arms.append(_batch(Actors.swing_arm(team in [1,2]),Battle.UNIT_CAP))
 		_props.append(_batch(Actors.swing_prop(team>0,team==2),Battle.UNIT_CAP))
 	for elite:bool in [false,true]:
 		for kind:int in [0,1,4,4]:
@@ -127,6 +180,9 @@ func build(b: Battle):
 			models.append(_troop(Actors.troop(kind,false,guard,elite,-1,true),Battle.UNIT_CAP))
 	_wall=models.size()
 	models.append(_troop(Actors.troop(1,false,false,false,-1,false,true),Battle.UNIT_CAP))
+	_pike=models.size()
+	for far in [false,true]:
+		models.append(_troop(Actors.troop(0,far,false,false,-1,false,false,true),Battle.UNIT_CAP))
 	hero = Actors.new()
 	enemy = Actors.new()
 	add_child(hero)
@@ -290,6 +346,8 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 			hero.pose(t,running,b.action,b.progress,b.combo)
 		if b.airborne>0:
 			hero.rotate_object_local(Vector3.RIGHT,-sin(PI*b.progress)*0.85)
+		elif b.action=="hit" and b.duration in [Battle.STAGGER_TIME,Battle.PUSH_TIME]:
+			hero.rotate_object_local(Vector3.RIGHT,0.52*sin(PI*b.progress))
 		if walking and b.action=="idle" and b.jumping<=0:
 			hero.fit_ground(b.campaign.terrain,0,false,running>0)
 	var boss := b.boss
@@ -342,7 +400,13 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 	var boom:=cam.distance_squared_to(b.player)
 	var near_dist := 16*16 if high else 10*10
 	var horse_dist:=46*46 if high else 26*26
-	var swings:=[0,0,0]
+	var swings:=[0,0,0,0]
+	_lit=0
+	var riders:Dictionary={}
+	for group in b.squads:
+		if group.riders and group.charge>=0:
+			for i in range(group.first,group.first+group.size):
+				riders[i]=minf(1,group.charge/Battle.FORM_TIME)
 	for actor in _officers.values():
 		actor.visible=false
 	var index := 0
@@ -374,8 +438,11 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 			shadows+=1
 			continue
 		var detailed:=d2<(horse_dist if u.kind==3 else near_dist)
-		var kind:=u.profile
+		var enemy_pike:=u.kind==0 and u.profile==4
+		var kind:=0 if enemy_pike else u.profile
 		var id:=kind+(0 if detailed else 5)
+		if enemy_pike:
+			id=_pike+int(not detailed)
 		if index>b.escort.first and index<=b.escort.first+b.escort.size:
 			id=15 if d2<near_dist else 16
 		if u.elite:
@@ -401,7 +468,7 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 		elif u.braced:
 			id=_wall
 			basis*=Basis(Vector3.RIGHT,-0.08)
-		elif kind in [0,1,4] and d2<28*28 and (u.wind>0 or u.recovery>0) and u.flash<=0:
+		elif kind in [0,1,4] and d2<32*32 and (u.wind>0 or u.recovery>0) and u.flash<=0:
 			var team:=2 if id in [15,16] else (1 if kind==4 else 0)
 			id=_swing+(team+1 if team else kind)+(4 if u.elite else 0)
 			var tension:=1.0-u.wind/maxf(0.01,u.telegraph)
@@ -411,6 +478,14 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 			var brace:=smoothstep(0,0.65,tension)*(1.0-extension) if u.wind>0 else 0.0
 			p-=basis.z*extension*0.32
 			basis*=Basis(Vector3.UP,0.54*brace-0.62*extension)*Basis(Vector3.RIGHT,0.16*brace-0.24*extension)
+			if enemy_pike:
+				team=3
+			if u.troop_heavy() and (u.wind>0 or u.recovery>0):
+				var drive:=clampf(1.0-u.wind/Battle.HEAVY_DRIVE,0,1)
+				var weight:=clampf(u.recovery/0.46 if u.wind<=0 else 1.0,0,1)
+				basis=Basis(Vector3.UP,u.visual_yaw)*Basis(Vector3.RIGHT,(0.12*tension-0.46*drive)*weight)
+				if u.profile==0:
+					p.y+=4*drive*(1-drive)*1.28
 			_swing_pose(u,Transform3D(basis.scaled_local(Vector3.ONE*(1.02 if u.elite else 0.91)),p),team,swings[team])
 			swings[team]+=1
 		elif u.wind > 0:
@@ -429,6 +504,12 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 			if id < 5:
 				basis = basis * Basis(Vector3.FORWARD,sin(phase)*0.075*u.gait)
 		var stature:=1.02 if u.elite else 0.91
+		if kind==3 and u.hp>0 and u.stun<=0 and (u.wind>0 or riders.has(index-1)):
+			var amount:float=riders.get(index-1,1-u.wind/maxf(0.01,u.telegraph))
+			var grip:=Vector3(-0.391,1.454,-0.343)
+			var tilt:=Basis(Vector3.RIGHT,Actors.READY_RIDER)
+			var lance:=Transform3D(basis.scaled_local(Vector3.ONE*stature),p)*Transform3D(tilt,grip-tilt*grip)
+			_charge_light(lance,Vector3(-0.33,0.74,-0.323),Vector3(-0.53,2.86,-0.323),0.13,0.12,amount)
 		if models[id].use_custom_data:
 			var wear:=u.stains() if d2<42*42 else Vector2.ZERO
 			models[id].set_instance_color(count[id],Color.WHITE)
@@ -438,7 +519,8 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 		if d2<(58*58 if high else 20*20):
 			_shadow(foot,shadows,1.45 if u.kind == 3 else 1.0)
 			shadows += 1
-	for team in 3:
+	_gold.visible_instance_count=_lit
+	for team in 4:
 		_arms[team].visible_instance_count=swings[team]
 		_props[team].visible_instance_count=swings[team]
 	visible_soldiers = 0
@@ -612,6 +694,8 @@ func _draw_fx(dt: float, menu: bool):
 			var ratio := 1.0-u.wind/u.telegraph
 			var ring := u.pos + Vector3.UP*0.13
 			var tint := SUN if u.wind > Battle.PARRY_WINDOW else RED
+			if u.breaks_guard():
+				tint=Color("ffcd24")
 			if u.weapon==Battle.Move.Weapon.BOW:
 				_strip(u.aim+Vector3.UP*0.15,1.0,0.13,tint)
 			elif u.kind == 3 or (u==sim.boss and u.style==1):
@@ -622,6 +706,9 @@ func _draw_fx(dt: float, menu: bool):
 			else:
 				var reach := u.range_of_attack()
 				var span := TAU if u.style==2 or (u.kind==1 and u.style==1) else 3.4
+				if u.troop_heavy():
+					span=2*acos(0.5)
+					reach+=u.drive_distance()*clampf(u.wind/Battle.HEAVY_DRIVE,0,1)
 				if u.technique:
 					span=2*acos(u.technique.spread)
 				var angle := atan2(u.face.x,-u.face.z)-span*0.5

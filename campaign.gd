@@ -191,6 +191,7 @@ func _deploy(b)->void:
 		for i in LOOKOUT:
 			var u=b.units[i]
 			u.kind=2
+			u.gear=-1
 			u.hp=b.VITALITY[2]*(3.4 if u.elite else 1.0)
 			u.pos=terrain.at(-14.6,-20.4+LOOKOUT.find(i)*1.2)
 			u.face=Vector3.RIGHT

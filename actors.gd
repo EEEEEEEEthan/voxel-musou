@@ -446,8 +446,8 @@ func _blade(a: Bake, s: int) -> void:
 
 # 每类每档只生成一次，包含坐骑在内均可直接作为 MultiMesh 的原型。
 const STRIDE_FRAMES:=10
-static func troop(kind:int,far:bool,escort:=false,elite:=false,stride:=-1,split:=false,wall:=false)->Mesh:
-	var id:=(2000 if wall else 0)+(1000 if split else 0)+kind+(5 if far else 0)+(10 if escort else 0)+(20 if elite else 0)+40*(stride+1)
+static func troop(kind:int,far:bool,escort:=false,elite:=false,stride:=-1,split:=false,wall:=false,pike:=false)->Mesh:
+	var id:=(4000 if pike else 0)+(2000 if wall else 0)+(1000 if split else 0)+kind+(5 if far else 0)+(10 if escort else 0)+(20 if elite else 0)+40*(stride+1)
 	if _troops.has(id):
 		return _troops[id]
 	var a := Bake.new()
@@ -470,8 +470,10 @@ static func troop(kind:int,far:bool,escort:=false,elite:=false,stride:=-1,split:
 			a.b(skin, 0, y+1.472, -0.04, 0.481, 0.291, 0.429)
 			if kind == 1:
 				a.b(iron, 0.21, y+0.874, -0.391, 0.651, 1.092, 0.142)
-			else:
-				a.b(HAIR if kind == 2 else STEEL, -0.459, y+1.139, -0.301, 0.087, 1.592, 0.087, 0.147)
+			elif kind==2:
+				a.b(HAIR,-0.459,y+1.139,-0.301,0.087,1.592,0.087,0.147)
+		if kind!=2 and not wall:
+			a.b(STEEL,-0.43,y+0.94,-0.68,0.09,2.12 if horse or ally or pike else 1.2,0.09,0,READY_PIKE if horse or ally or pike else READY_BLADE)
 			a.b(accent, 0, y+1.832, 0.048, 0.145, 0.204, 0.198)
 		a.b(cloth, 0, y+0.972, 0, 0.76, 0.803, 0.433)
 		a.b(iron, 0, y+1.668, 0, 0.567, 0.307 if not horse else 0.601, 0.539)
@@ -521,7 +523,7 @@ static func troop(kind:int,far:bool,escort:=false,elite:=false,stride:=-1,split:
 			a.b(HAIR, 0.246, y+1.016, 0.302, 0.204, 0.747, 0.221, -0.227)
 			a.b(IVORY, 0.361, y+1.491, 0.302, 0.131, 0.298, 0.118, -0.227)
 		elif not split:
-			_held(a,horse,ally,accent,y)
+			_held(a,horse,ally or pike,accent,y)
 
 	if escort:
 		a.b(GOLD,0,y+1.61,0,0.61,0.085,0.57)
@@ -568,7 +570,12 @@ static func _shank(a:Bake,color:int,x:float,top:Vector2,bottom:Vector2,width:flo
 	var delta:=top-bottom
 	a.b(color,x,mid.y,mid.x,width,delta.length()+0.064,width*1.1,0,atan2(delta.x,delta.y))
 
-static func _held(a:Bake,horse:bool,ally:bool,accent:int,y:float)->void:
+const READY_BLADE:=-1.13
+const READY_PIKE:=-1.38
+const READY_RIDER:=-1.48
+
+static func _held(a:Bake,horse:bool,ally:bool,accent:int,y:float,forward:=true)->void:
+	var first:=a.vertices.size()
 	if horse or ally:
 		a.b(HAIR, -0.419, y+1.041, -0.323, 0.071, 1.852, 0.072, 0.094)
 		a.b(accent, -0.479, y+1.832, -0.323, 0.151, 0.173, 0.089)
@@ -579,6 +586,13 @@ static func _held(a:Bake,horse:bool,ally:bool,accent:int,y:float)->void:
 		a.b(STEEL, -0.485,y+1.441,-0.329, 0.128, 0.713, 0.065, 0.214)
 		a.b(EDGE, -0.554,y+1.407,-0.329, 0.049, 0.701, 0.071, 0.214)
 
+	if forward:
+		var grip:=Vector3(-0.391,y+0.824,-0.343)
+		var tilt:=Basis(Vector3.RIGHT,READY_RIDER if horse else (READY_PIKE if ally else READY_BLADE))
+		for i in range(first,a.vertices.size()):
+			a.vertices[i]=grip+tilt*(a.vertices[i]-grip)
+			a.normals[i]=tilt*a.normals[i]
+
 static func swing_arm(ally:bool)->Mesh:
 	var a:=Bake.new()
 	a.b(0x183555 if ally else 0x2e2331,-0.381,0.932,-0.145,0.17,0.194,0.378)
@@ -587,5 +601,5 @@ static func swing_arm(ally:bool)->Mesh:
 
 static func swing_prop(ally:bool,escort:bool)->Mesh:
 	var a:=Bake.new()
-	_held(a,false,ally,GOLD if escort else 0x38f7ee,0.11)
+	_held(a,false,ally,GOLD if escort else 0x38f7ee,0.11,false)
 	return a.mesh()

@@ -526,7 +526,7 @@ func _riders()->void:
 	b.guard_time=0.8
 	for i in 90:
 		b._charge(riders,1.0/60)
-	check(b.hp==health and b.airborne<=0 and riders.collided,"读档保留冲锋，格挡防止击飞")
+	check(b.hp==health and b.airborne<=0 and riders.collided and b.action=="hit","读档保留冲锋，格挡防止击飞但破防失衡")
 	b=Battle.new(0,1,1)
 	b.player=b.campaign.terrain.at(0,1)
 	old=b.player

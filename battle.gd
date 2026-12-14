@@ -31,6 +31,9 @@ const UNIT_CAP:=ENEMIES+ALLIES+1+24*SQUAD_SIZE+13*Detachments.SIZE
 const FANFARE:=2.8
 const FORM_TIME:=1.45
 const IMPACT_TIME:=0.74
+const STAGGER_TIME:=0.78
+const PUSH_TIME:=0.46
+const HEAVY_DRIVE:=0.34
 const RIDE_SPEED:=19.0
 const HEAVY_TARGETS:=8
 const LIGHT_TARGETS:=4
@@ -52,6 +55,7 @@ class Squad:
 	var size:=SQUAD_SIZE
 	var riders:=false
 	var charge:=-1.0
+	var heavy_at:=1.2
 	var length:=0.0
 	var origin:=Vector3.ZERO
 	var collided:=false
@@ -182,7 +186,21 @@ class Unit:
 		if not elite:
 			elite=true
 			hp*=3.4
+	# 普通兵的 0、1 为常规招式，4 为小队下令的蓄力重击。
+	func troop_heavy()->bool:
+		return style==4 and not technique
+
+	func breaks_guard()->bool:
+		if technique:
+			return technique.mode=="heavy"
+		return troop_heavy() or weapon==Move.Weapon.LANCE or (weapon==Move.Weapon.HALBERD and style in [1,2])
+
+	func drive_distance()->float:
+		return 3.4 if weapon==Move.Weapon.SHIELD else (2.8 if weapon==Move.Weapon.PIKE else 1.8)
+
 	func title()->String:
+		if troop_heavy():
+			return "盾冲" if profile==1 else ("突进刺" if profile==4 else "跳劈")
 		if technique:
 			return technique.title
 		return (officer+" · " if officer!="" else ("伍长 · " if elite else ""))+TECHNIQUES[profile][style]
@@ -194,6 +212,8 @@ class Unit:
 			return 3.9
 		if kind == 5:
 			return [5.4, 10.5, 7.1, 5.1][style]
+		if troop_heavy():
+			return 2.8 if profile==4 else 2.15
 		return REACH[profile] + (1.4 if style else 0.5)
 
 	func _init(k: int, p: Vector3, delay: float):
@@ -533,7 +553,7 @@ func _wound(attacker:Unit,damage:float)->void:
 	var direction:=player-attacker.pos if attacker else -face
 	effect.emit("blood",player+Vector3.UP*(1.2+air_height),direction,1.5)
 
-func _incoming(attacker: Unit, damage: float):
+func _incoming(attacker: Unit, damage: float, projectile:=false):
 	if (air_height>1.2 and attacker and attacker.kind in [0,1,4] and attacker.officer=="") or hp <= 0 or action == "musou" or (campaign.duel and attacker != boss):
 		return
 	if _dodge_time > 0 and action == "dodge":
@@ -548,6 +568,31 @@ func _incoming(attacker: Unit, damage: float):
 		return
 	if invincible > 0:
 		return
+	if not projectile and attacker and attacker.breaks_guard():
+		var guarded:=action=="guard"
+		var away:=(player-attacker.pos).slide(Vector3.UP).normalized()
+		if away.is_zero_approx():
+			away=attacker.face
+		_chain=0
+		_buffer_time=0
+		counter_time=0
+		jumping=0
+		run_time=0
+		guard_time=0
+		impact=1
+		shake=0.8
+		invincible=0.48 if guarded else 0.72
+		speed=away*(4.5 if guarded else 20.0)
+		_begin("hit",STAGGER_TIME if guarded else PUSH_TIME)
+		if guarded:
+			sound.emit("block")
+			effect.emit("spark",player+Vector3.UP,away,3)
+			message("破防 · 失衡")
+		else:
+			_wound(attacker,damage*build.taken)
+			rage=minf(100,rage+6)
+			sound.emit("hurt")
+		return
 	if action == "guard":
 		if guard_time <= PARRY_WINDOW and _parry_time <= 0:
 			attack_parry(attacker)
@@ -556,12 +601,6 @@ func _incoming(attacker: Unit, damage: float):
 		invincible = 0.32
 		effect.emit("spark", player + Vector3.UP, face, 1)
 		rage = minf(100, rage + 2)
-		if attacker == boss and attacker.style == 2:
-			_wound(attacker,damage*0.25*build.taken)
-			speed = -face * 24
-			impact = 0.65
-			_begin("hit",0.30)
-			message("架势被破")
 		return
 	_wound(attacker,damage*build.taken)
 	invincible = 0.72
@@ -749,6 +788,16 @@ func _control(dt: float, move: Vector3, held: Dictionary, tapped: Dictionary):
 			action="idle"
 			shake=0.8
 			effect.emit("slam",player,Vector3.UP,2.3)
+		return
+	if action=="hit" and duration in [STAGGER_TIME,PUSH_TIME]:
+		# 重击硬直期间禁止以闪避、无双或持续按住格挡取消失衡。
+		progress=minf(1,progress+dt/duration)
+		var decay:=exp(-5*dt)
+		player=_travel(player,player+speed*((1-decay)/5),0.52)
+		speed*=decay
+		if progress>=1:
+			action="idle"
+			speed=Vector3.ZERO
 		return
 	if tapped.has("jump") and jumping<=0 and action in ["idle","guard"]:
 		jumping=JUMP_TIME
@@ -941,9 +990,47 @@ func _formation_target(u:Unit,contact:Squad)->int:
 			best=d
 			choice=k
 	return choice
+func _heavy_order(group:Squad)->void:
+	if elapsed<group.heavy_at or group.alive<2 or group.station>campaign.terrain.opened or group.departing:
+		return
+	if not group.nearby and group.center.distance_squared_to(player)>pow(group.radius+6,2):
+		return
+	var ready:Array[int]=[]
+	var slots:=maxi(0,6-threats.size())
+	for i in range(group.first,group.first+group.size):
+		var u:=units[i]
+		if u.hp<=0 or u.officer!="" or u.braced or u.wind>0 or u.stun>0 or u.recovery>0 or u.wait>0.35:
+			continue
+		if u.weapon not in [Move.Weapon.SABER,Move.Weapon.SHIELD,Move.Weapon.PIKE] or (u.kind==1 and group.wall_until>elapsed):
+			continue
+		var k:=u.local_foe
+		if k<0 and (group.ally or slots==0):
+			continue
+		var at:=units[k].pos if k>=0 else player
+		if u.pos.distance_squared_to(at)<=pow(u.drive_distance()+1.6,2) and campaign.terrain.clear_line(u.pos,at):
+			ready.append(i)
+	if ready.is_empty():
+		return
+	group.heavy_at=elapsed+_rng.randf_range(4.2,6.8)
+	var count:=mini(ready.size(),mini(_rng.randi_range(2,3),ceili(group.alive*0.25)))
+	for n in count:
+		var u:=units[ready.pop_at(_rng.randi_range(0,ready.size()-1))]
+		if u.local_foe<0:
+			if slots<=0:
+				continue
+			slots-=1
+		u.target=u.local_foe
+		u.aim=units[u.target].pos if u.target>=0 else player
+		u.face=(u.aim-u.pos).slide(Vector3.UP).normalized()
+		u.style=4
+		u.technique=null
+		u.telegraph=1.16
+		u.wind=u.telegraph
+		u.moving=false
+
 func _windup(u: Unit, i: int, aim: Vector3):
 	u.style = (u.sequence+i) % 2
-	u.telegraph = TELL[u.profile]+0.09 + (0.12 if u.style else 0)
+	u.telegraph = TELL[0 if u.kind==0 and u.weapon==Move.Weapon.PIKE else u.profile]+0.09 + (0.12 if u.style else 0)
 	if u.weapon<Move.Weapon.HALBERD:
 		# 同一武器共用玩家招式表，AI 留出可辨识的起势。
 		u.technique=u.next_move()
@@ -963,6 +1050,8 @@ func _connects(u: Unit, at: Vector3, reach: float) -> bool:
 	var delta := at-u.pos
 	if delta.length_squared() > reach*reach:
 		return false
+	if u.troop_heavy():
+		return u.face.dot(delta.slide(Vector3.UP).normalized())>=0.5
 	if u.technique:
 		return delta.length_squared()<=2.6 or u.face.dot(delta.slide(Vector3.UP).normalized())>=u.technique.spread
 	if (u == boss and u.style == 2) or (u.kind == 1 and u.style == 1):
@@ -998,6 +1087,17 @@ func _release(u: Unit, i: int, target: Unit):
 				arrows.append([u.pos+Vector3.UP*1.4,velocity*(22-6*j),1.7,i,u.target])
 			if u.pos.distance_squared_to(player) < 16*16:
 				sound.emit("bow")
+		return
+	if u.troop_heavy():
+		u.recovery=0.46
+		u.wait+=0.6
+		if u.pos.distance_squared_to(player)<24*24:
+			effect.emit("heavy",u.pos,u.face,reach)
+		if target:
+			if _connects(u,target.pos,reach) and campaign.terrain.clear_line(u.pos,target.pos):
+				_damage(target,u.force*1.8,u.face*20,false,u)
+		elif u.kind!=4 and campaign.terrain.clear_line(u.pos,player) and (_connects(u,player,reach) or (_dodge_time>0 and _connects(u,_dodge_origin,reach))):
+			_incoming(u,u.force*1.8)
 		return
 	if target:
 		if _connects(u,target.pos,reach) and campaign.terrain.clear_line(u.pos,target.pos):
@@ -1038,6 +1138,8 @@ func _advance_unit(i:int,u:Unit,dt:float,contact:Squad=null,intercept:=-2):
 	if u!=boss or u.dash<=0:
 		u.recovery = maxf(0,u.recovery-dt)
 	u.launch = maxf(0,u.launch-dt)
+	if u.style==4 and u.wind<=0 and u.recovery<=0:
+		u.style=0
 	if u.fall > 0 or u.stun > 0:
 		u.pos=_travel(u.pos,u.pos + u.recoil*dt,0.43,u)
 		u.recoil *= exp(-6 * dt)
@@ -1063,6 +1165,8 @@ func _advance_unit(i:int,u:Unit,dt:float,contact:Squad=null,intercept:=-2):
 		var lost:=u.target>=0 and units[u.target].hp<=0
 		if lost:
 			u.wind=0
+			if u.troop_heavy():
+				u.style=0
 		if u.wind<=0:
 			if u.local_foe>=0 and units[u.local_foe].hp>0:
 				u.target=u.local_foe
@@ -1099,6 +1203,12 @@ func _advance_unit(i:int,u:Unit,dt:float,contact:Squad=null,intercept:=-2):
 				_incoming(u, u.force)
 			u.dash = 0
 	elif u.wind > 0:
+		if u.troop_heavy():
+			# 蓄力锁定方向，最后 0.34 秒沿原朝向突进，允许侧闪。
+			var step:=smoothstep(0,HEAVY_DRIVE,u.wind)-smoothstep(0,HEAVY_DRIVE,u.wind-dt)
+			var travel:=minf(u.drive_distance()*step,maxf(0,(u.aim-u.pos).dot(u.face)-1.15))
+			if travel>0:
+				u.pos=_travel(u.pos,u.pos+u.face*travel,u.radius,u)
 		if u.technique and u.technique.variant=="rush":
 			var stride:=maxf(0,dist-1.6)
 			var pace:=u.technique.step*sin(PI*u.pose_phase()/0.53)
@@ -1279,6 +1389,9 @@ func _contacts(dt:float)->void:
 func form_squad(first:int,origin:Vector3,direction:Vector3,station:int,size:=SQUAD_SIZE)->Squad:
 	var group:=Squad.new(first,station,units[first].kind==4)
 	group.size=size
+	for i in range(first+1,first+size):
+		if units[i].kind==0 and (i-first)%4==1 and units[i].gear<0:
+			units[i].gear=Move.Weapon.PIKE
 	units[first].promote()
 	squads.append(group)
 	_place(group,origin,direction)
@@ -2065,6 +2178,8 @@ func _troops(dt:float)->void:
 		_contact_dt=0.0
 	for group in squads:
 		if not group.riders:
+			if orders:
+				_heavy_order(group)
 			_advance_squad(group,dt,orders)
 	if orders:
 		_order_dt=0
@@ -2100,7 +2215,7 @@ func _army(dt:float,update_troops:=true)->void:
 				_damage(target, 8, a[1] * 0.15, false,units[a[3]])
 				a[2] = 0
 		elif at.distance_squared_to(player) < 1.3 or (_dodge_time > 0 and at.distance_squared_to(_dodge_origin)<1.3):
-			_incoming(units[a[3]],units[a[3]].force)
+			_incoming(units[a[3]],units[a[3]].force,true)
 			a[2] = 0
 		if a[2] <= 0:
 			arrows.remove_at(i)
@@ -2223,7 +2338,7 @@ func snapshot() -> Dictionary:
 	data.events=detachments.events
 	data.squads=[]
 	for group in squads:
-		data.squads.append([group.first,group.station,group.reserve,group.damage_credit,group.narrow,group.size,group.archers,group.reload,group.base,group.departing,group.riders,group.charge,group.length,group.origin,group.collided,group.facing,group.task,group.wall_until,group.wall_anchor,group.wall_face])
+		data.squads.append([group.first,group.station,group.reserve,group.damage_credit,group.narrow,group.size,group.archers,group.reload,group.base,group.departing,group.riders,group.charge,group.length,group.origin,group.collided,group.facing,group.task,group.wall_until,group.wall_anchor,group.wall_face,group.heavy_at])
 	for field in FIELDS:
 		data[field] = get(field)
 	for u in units:
@@ -2319,6 +2434,7 @@ func restore(data: Dictionary):
 			group.wall_until=row[17]
 			group.wall_anchor=row[18]
 			group.wall_face=row[19]
+			group.heavy_at=row[20] if row.size()>20 else 1.2
 		if group.first==ENEMIES:
 			escort=group
 		_measure(group)
