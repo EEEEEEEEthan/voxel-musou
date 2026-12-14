@@ -571,6 +571,12 @@ func _blood_edges(seed_id:int,remaining:float)->void:
 				draw_rect(Rect2(p+Vector2(r*side*0.3,r*1.3),Vector2(r*side*0.4,r*0.6)).abs(),color)
 
 func _hud():
+	if game.b.finish>0.24:
+		var opacity:=smoothstep(0.24,0.62,game.b.finish)
+		draw_rect(Rect2(0,0,1280,40),Color(INK,opacity))
+		draw_rect(Rect2(0,680,1280,40),Color(INK,opacity))
+		mid("敌将被我击败了！",640,650,28,Color(GOLD,opacity),6)
+		return
 	if game.b.burst_time>0 and game.b.burst_time<game.b.FREEZE+0.38:
 		return
 	var g = game

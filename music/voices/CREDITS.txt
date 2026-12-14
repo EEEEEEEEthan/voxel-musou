@@ -5,3 +5,7 @@ effort.ogg from male_hit.ogg (mono mix, gain and fade)
 warcry.ogg from powers/warcry.ogg (trim, gain and fade)
 Original and adapted sound files licensed under Creative Commons Attribution-ShareAlike 3.0 Unported.
 https://creativecommons.org/licenses/by-sa/3.0/
+
+defeat.ogg — “敌将被我击败了！” Mandarin speech synthesized locally with
+Kokoro-82M v1.0 (zm_yunjian), via sherpa-onnx, then mixed for the game.
+Model (Apache-2.0): https://huggingface.co/hexgrad/Kokoro-82M

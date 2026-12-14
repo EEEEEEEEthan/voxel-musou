@@ -357,7 +357,14 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 		var depth := offset.dot(forward)
 		if depth<-2 or d2<6 or depth>camera.far+3 or absf(offset.dot(right))>horizontal*depth+4 or absf(offset.dot(up))>vertical*depth+5:
 			continue
-		if d2<96 and u.pos.distance_squared_to(b.player)>1 and boom>d2:
+		# Keep both subjects visible while the camera arcs through the ranks.
+		var featured:=b.finish>0 and u.officer!="" and u.hp<=0 and u.pos.distance_squared_to(b.finish_focus)<1.0
+		if b.finish>0 and not featured and d2<400:
+			var target:=b.finish_focus+Vector3.UP*1.35
+			var chest:=u.pos+Vector3.UP*1.2
+			if chest.distance_squared_to(Geometry3D.get_closest_point_to_segment(chest,cam,target))<1.35:
+				continue
+		if not featured and d2<96 and u.pos.distance_squared_to(b.player)>1 and boom>d2:
 			var a := (u.pos - b.player).slide(Vector3.UP)
 			if a.dot(ray)>0 and absf(a.cross(side).y)<1.25:
 				continue

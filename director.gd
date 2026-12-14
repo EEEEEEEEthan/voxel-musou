@@ -71,7 +71,7 @@ func follow(b: Battle, dt: float):
 	var boom := sin(TAU * b.blast) * b.blast
 	var turn := clampf(angle_difference(_last_yaw,yaw),-0.14,0.14)
 	_last_yaw = yaw
-	var distance := (5.95 + 0.8*rush + boom*2.3 - punch*0.55 + kick*0.47 + b.finish*0.9)*zoom
+	var distance := (5.95 + 0.8*rush + boom*2.3 - punch*0.55 + kick*0.47)*zoom
 	var lateral := shoulder * (0.9 + 0.65*dodge - 0.22*punch) + turn * 3
 	if locked:
 		lateral += 1.8*(1-smoothstep(3.0,12.0,aim.length()))
@@ -101,10 +101,6 @@ func follow(b: Battle, dt: float):
 				distance -= 0.85*blend
 				high -= 1.15*blend
 				lens += 3.5*blend
-			"finish":
-				pull = target * (0.37*blend)
-				high -= 1.62*blend
-				lens -= 5*blend
 	else:
 		_framed = false
 	_focus_pull = _focus_pull.lerp(pull,1-exp(-17*dt))
@@ -142,6 +138,11 @@ func follow(b: Battle, dt: float):
 	_last_hand = -1.0 if b.combo%2 else 1.0
 	camera_pos += (side*_last_hand+Vector3.UP*0.6)*sin(b.shake*11)*b.shake*0.078
 	fov = lerpf(fov,61.0+3.0*rush+wide*7.0+boom*5.0-kick*2.0+lens,1-exp(-11*dt))
+	if b.finish<=0:
+		_previous_finish=0
+	if b.finish>0:
+		_finisher(b,dt,pivot,camera_pos,look)
+		return
 	if b.burst_time>0:
 		_burst(b,dt,camera_pos,look)
 		return
@@ -149,6 +150,34 @@ func follow(b: Battle, dt: float):
 	rotate_object_local(Vector3.FORWARD,turn*0.11-dodge*0.032+kick*0.014)
 
 # 运镜走实时时钟，保留玩家的移动轴和原始机位。
+var _shot_origin:Vector3
+var _shot_look:Vector3
+var _shot_lens:float
+var _previous_finish:=0.0
+func _finisher(b:Battle,dt:float,pivot:Vector3,normal:Vector3,look:Vector3)->void:
+	if _previous_finish<=0 or b.finish>_previous_finish:
+		_shot_origin=position
+		_shot_look=position-basis.z*maxf(2,position.distance_to(pivot))
+		_shot_lens=fov
+	_previous_finish=b.finish
+	var t:=b.FINISH_LENGTH-b.finish
+	var enter:=smoothstep(0,0.24,t)
+	var leave:=smoothstep(b.FINISH_HOLD,b.FINISH_LENGTH,t)
+	var turn:=smoothstep(0,b.FINISH_LENGTH,t)
+	var span:=b.finish_focus-b.player
+	var aim:=b.player+span*0.48+Vector3.UP*1.25
+	var back:=(_shot_origin-aim).slide(Vector3.UP).normalized()
+	if back.is_zero_approx():
+		back=-b.face
+	var sign_side:=1.0 if back.cross(span).y>=0 else -1.0
+	back=back.rotated(Vector3.UP,sign_side*lerpf(0.08,0.53,turn))
+	var eye:=aim+back*(4.6+span.length()*0.65-turn*0.65)+Vector3.UP*(1.1-turn*0.65)
+	var goal:=_shot_origin.lerp(eye,enter).lerp(normal,leave)
+	var target:=_shot_look.lerp(aim,enter).lerp(look,leave)
+	fov=lerpf(lerpf(_shot_lens,49,enter),61,leave)
+	_move_camera(b,pivot,goal,target,dt)
+	rotate_object_local(Vector3.FORWARD,sign_side*0.035*enter*(1-leave))
+
 func _burst(b:Battle,dt:float,normal:Vector3,look:Vector3)->void:
 	var t:=b.burst_time
 	var reveal:=smoothstep(b.FREEZE,b.FREEZE+0.70,t)

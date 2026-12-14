@@ -335,7 +335,10 @@ var blood_time:=0.0
 var blood_seed:=0
 var impact := 0.0
 var blast := 0.0
+const FINISH_HOLD:=1.15
+const FINISH_LENGTH:=2.1
 var finish := 0.0
+var finish_focus:=Vector3.ZERO
 var notice := ""
 var notice_time := 0.0
 var guard_time := 0.0
@@ -458,11 +461,22 @@ func _damage(u: Unit, amount: float, impulse: Vector3, by_player: bool, source:U
 				banner_time = 2.25 if kills % 1000 == 0 else 1.45
 				effect.emit("triumph",player,face,9 if kills%1000 else 16)
 				sound.emit("kill")
-		if u.kind == 5 and u.hp <= 0:
-			finish = 1.0
-			_cinematic("finish",u.pos,0.35,0.30)
-			sound.emit("kill")
-			message("敌将已讨取")
+		if u.hp<=0 and (u==boss or (u.kind!=4 and u.officer!="")):
+			u.flash=0
+			if finish<=0:
+				finish=FINISH_LENGTH
+				finish_focus=u.pos
+				burst_time=0
+				blast=0
+				closeup=0
+				_slow=0
+				time_scale=0
+				invincible=maxf(invincible,(FINISH_LENGTH-FINISH_HOLD)*0.5)
+				sound.emit("kill")
+				sound.emit("defeat")
+			if u==boss:
+				finish_focus=u.pos
+				message("敌将已讨取")
 		effect.emit("spark", u.pos + Vector3.UP, impulse.normalized(), 2 if u.hp <= 0 else 1)
 	if blocked and u.hp>0:
 		return
@@ -1975,6 +1989,11 @@ func _army(dt:float,update_troops:=true)->void:
 func advance(real_dt:float,move:Vector3,held:Dictionary,tapped:Dictionary,update_troops:=true):
 	if result != "":
 		return
+	if finish>0:
+		finish=maxf(0,finish-real_dt)
+		if finish>FINISH_LENGTH-FINISH_HOLD:
+			time_scale=0
+			return
 	if burst_time>0:
 		burst_time+=real_dt
 		if burst_time<FREEZE:
@@ -1986,8 +2005,7 @@ func advance(real_dt:float,move:Vector3,held:Dictionary,tapped:Dictionary,update
 	blood_time=maxf(0,blood_time-real_dt)
 	impact = maxf(0, impact - real_dt * 4.8)
 	blast = maxf(0, blast - real_dt / 1.18)
-	finish = maxf(0, finish - real_dt / 1.1)
-	closeup = maxf(0,closeup-real_dt/(1.18 if precision == "musou" else (0.81 if precision == "finish" else 0.62)))
+	closeup = maxf(0,closeup-real_dt/(1.18 if precision == "musou" else 0.62))
 	shake = maxf(0,shake-real_dt*6.8)
 	pulse = maxf(0,pulse-real_dt*9)
 	banner_time -= real_dt
@@ -1998,7 +2016,9 @@ func advance(real_dt:float,move:Vector3,held:Dictionary,tapped:Dictionary,update
 	_slow -= real_dt
 	_stop -= real_dt
 	time_scale = 0.045 if _stop > 0 else (lerpf(1,_slow_scale,smoothstep(0,0.09,_slow)) if _slow > 0 else 1.0)
-	if burst_time>0:
+	if finish>0:
+		time_scale=smoothstep(0,FINISH_LENGTH-FINISH_HOLD,FINISH_LENGTH-FINISH_HOLD-finish)
+	elif burst_time>0:
 		time_scale*=smoothstep(FREEZE,FREEZE+0.64,burst_time)
 	if celebration>0:
 		time_scale=minf(time_scale,lerpf(1,0.32,smoothstep(0,0.65,celebration)))
@@ -2019,7 +2039,9 @@ func advance(real_dt:float,move:Vector3,held:Dictionary,tapped:Dictionary,update
 	if time_scale==0:
 		return
 	_army(dt,update_troops)
-	campaign.tick(self,dt)
+	# Delay victory and boss replacement until the finishing shot has played.
+	if finish<=0 or boss.hp>0:
+		campaign.tick(self,dt)
 	if boss.hp > 0 and action != "dodge":
 		var offset := (player-boss.pos).slide(Vector3.UP)
 		if offset.length_squared() < 2.35*2.35:
@@ -2049,6 +2071,7 @@ const FIELDS = ["player", "face", "hp", "rage", "kills", "record", "friends", "r
 
 func snapshot() -> Dictionary:
 	var data := {"units": [], "rng": _rng.state,"campaign":campaign.snapshot(),"build":build.loadout}
+	data.finish_focus=finish_focus
 	data.wounds=wounds
 	data.motion=[run_time,wind_shell,jumping,air_used,form,plunge_height,burst_time]
 	data.airborne=airborne
@@ -2085,6 +2108,7 @@ func restore(data: Dictionary):
 	max_hp += 115 * (int(data.forge == 1) - int(forge == 1))
 	for field in FIELDS:
 		set(field, data[field])
+	finish_focus=data.get("finish_focus",focus)
 	wounds=data.get("wounds",clampf(1.0-hp/max_hp,0,1))
 	var motion:Array=data.get("motion",[0,0,0,false,"",0,0])
 	run_time=motion[0]

@@ -49,7 +49,9 @@ func _ready()->void:
 	_army=_player(_score)
 	_camp=_player(_track("camp",true))
 	_ending=_player(null)
-	_voice=_player(_track("capture",false))
+	_bank["capture"]=_track("capture",false)
+	_bank["defeat"]=_track("voices/defeat",false)
+	_voice=_player(null)
 	_voice.volume_db=-0.5
 	for key in ["win","lose"]:
 		_codas[key]=_track(key,false)
@@ -176,11 +178,17 @@ func fx(event:String)->void:
 			_ending.play()
 		"hurt":_play("impact",-4,0.57*p)
 		"block":_play("clang",-7,0.78*p)
-		"capture":
+		"capture","defeat":
+			if event=="capture" and _voice.playing and _voice.stream==_bank["defeat"]:
+				return
+			_voice.stream=_bank[event]
 			_duck=0.73
 			_army.volume_linear=minf(_army.volume_linear,0.27)
-			_play("gong",-6,1.24)
-			_play("drum",-4,0.71)
+			if event=="capture":
+				_play("gong",-6,1.24)
+				_play("drum",-4,0.71)
+			else:
+				_play("drum",-6,0.72)
 			_voice.play()
 		"charge":
 			_play("gong",-4,0.73)
