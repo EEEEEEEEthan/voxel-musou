@@ -150,9 +150,15 @@ func fx(event:String)->void:
 			_cooldowns[event]=0.82
 			_play("short",-13,_rng.randf_range(0.78,1.12))
 		"ui":_play("lute",-10,2.0)
-		"light":_play("swing",-6,p*1.25)
+		"swish":_play("swing",-2,p*1.18)
+		"sweep":_play("swing",-1,p*0.82)
+		"officer_swing":
+			_cooldowns[event]=0.14
+			_play("swing",-7,p*0.91)
+		"soldier_swing":
+			_cooldowns[event]=0.12
+			_play("swing",-13,p*1.33)
 		"heavy":
-			_play("swing",-4,p*0.72)
 			_play("drum",-7,0.85)
 		"hit":
 			_play("impact",-4,p)
@@ -244,7 +250,13 @@ func _impacts()->void:
 	var pcm:=PackedFloat32Array()
 	for key in ["drum","rim","impact","gong","clang","twang","swing","wind"]:
 		var length:=2.35 if key=="gong" else (0.85 if key in ["drum","clang"] else 0.4)
+		if key=="swing":
+			length=0.58
 		pcm.resize(int(RATE*length))
+		var body:=0.0
+		var gust:=0.0
+		var air:=0.0
+		var breath:=0.0
 		var low:=0.0
 		var mid:=0.0
 		for i in pcm.size():
@@ -272,9 +284,21 @@ func _impacts()->void:
 				"twang":
 					var string:=387*a-9*exp(-30*t)
 					pcm[i]=(sin(string)*0.46+sin(string*2.1)*0.25+mid*0.5)*exp(-14*t)
-				"swing","wind":
+				"swing":
+					# 两层共振风声随挥动先升后降，低频气流在掠过后逐渐消散。
+					var rise:=smoothstep(0,0.095,t)
+					var pass_by:=smoothstep(0.065,0.27,t)
+					var f:=TAU*(215.0+185.0*rise-260.0*pass_by)/RATE
+					body+=f*gust
+					gust+=f*(noise-body-0.31*gust)
+					air+=2.65*f*breath
+					breath+=2.65*f*(noise-air-0.56*breath)
+					var tail:=maxf(0,t-0.095)
+					var swell:=rise*exp(-9.0*tail)
+					pcm[i]=(1.5*gust+0.42*breath+0.7*low)*swell+body*0.56*smoothstep(0.09,0.19,t)*exp(-7*tail)
+				"wind":
 					var swell:=minf(1.0,t*9)*exp(-14*maxf(0.0,t-0.11))
-					var air:=(mid-low)*0.87 if key=="swing" else low*1.6
+					air=low*1.6
 					pcm[i]=(air+0.16*sin(a*(540-810*t)))*swell
 			pcm[i]*=minf(1.0,t*1100)
-		_save(key,pcm,key=="gong")
+		_save(key,pcm,key in ["gong","swing"])
