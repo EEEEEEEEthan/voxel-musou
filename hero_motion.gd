@@ -1,4 +1,5 @@
 extends Node3D
+const CombatMove=preload("res://moves.gd")
 enum {LIU,GUAN,ZHANG,ENEMY,ZHAO}
 enum {YAW,BOW,BANK,ARC,LIFT,STEP,LEFT_ARC,LEFT_LIFT}
 const COLORS:=[Color("50caff"),Color("33fdbd"),Color("ff7038"),Color("ff4028"),Color("9baaff")]
@@ -179,6 +180,13 @@ func _slot(action:String,combo:int)->int:
 		"counter":return 10
 		"musou":return 11
 	return -1
+func _strike_count(slot:int)->int:
+	if _kind==ENEMY or slot<0 or slot>8 or form!="":
+		return 1
+	var hero_id:=3 if _kind==ZHAO else _kind
+	if slot<4:
+		return 2 if slot==3 and _kind in [LIU,ZHAO] else 1
+	return CombatMove.HEAVY[hero_id][slot-4][4]
 func travel(delta:Vector3)->void:
 	var horizontal:=delta.slide(Vector3.UP)
 	if horizontal.length_squared()<0.000001 or horizontal.length_squared()>9:
@@ -207,7 +215,7 @@ func _sample(t:float,run:float,action:String,p:float,slot:int)->Frame:
 	var block:=action=="guard"
 	var hurt:=sin(p*PI) if action=="hit" else 0.0
 	f.fall=smoothstep(0.0,0.86,p) if action=="dead" else 0.0
-	var hold:float=0.73 if special or slot==8 else [0.565,0.641,0.61,0.59,0.54][_kind]
+	var hold:float=0.81 if special or slot==8 or _strike_count(slot)>1 else [0.565,0.641,0.61,0.59,0.54][_kind]
 	var start:float=TEMPO[_kind][slot] if slot>=0 else 0.21
 	var weight:=smoothstep(0,start,p)*(1.0-smoothstep(hold,1.0,p)) if slot>=0 or spare else 0.0
 	if block:
@@ -260,9 +268,32 @@ func _sample(t:float,run:float,action:String,p:float,slot:int)->Frame:
 		if absf(foot.z)>1:
 			turn+=TAU*signf(foot.z)*smoothstep(0.02,0.397,p)
 		var angles:=Vector2(_track(score[ARC],u),_track(score[LIFT],u))
+		if _kind!=ENEMY and not special:
+			yaw+=(deg_to_rad(_track(score[YAW],torso))-facing)*0.28*weight
+			lean+=lean*0.18*weight
+			f.step*=1.45
+			f.wide+=0.10*weight
+			center.z-=0.20*accent*weight
+			match _kind:
+				LIU:
+					angles.x*=1.42
+					angles.y+=18*sin(PI*u)
+				GUAN:
+					angles.x=55+(angles.x-55)*2.0
+					angles.y*=1.4
+				ZHANG:
+					angles.x=55+(angles.x-55)*1.65
+					angles.y*=1.7
+				ZHAO:
+					if slot in [0,4,6,8]:
+						angles.x=lerpf(angles.x,0.0,accent)
+						angles.y=lerpf(angles.y,4.0,accent)
+						center.z-=0.34*accent*weight
+					else:
+						angles.x=55+(angles.x-55)*1.5
 		if _kind==LIU:
 			var follow:=smoothstep(start+0.027,0.815-start,p)
-			left=left.lerp(Vector2(_track(score[LEFT_ARC],follow),_track(score[LEFT_LIFT],follow)),weight)
+			left=left.lerp(Vector2(_track(score[LEFT_ARC],follow)*1.42,_track(score[LEFT_LIFT],follow)),weight)
 		elif _kind==GUAN:
 			f.knee+=signf(foot.x)*0.11*sin(PI*smoothstep(0.04,0.34,p))
 		elif _kind==ZHANG and slot in [0,4,6]:
@@ -274,25 +305,62 @@ func _sample(t:float,run:float,action:String,p:float,slot:int)->Frame:
 			angles.x+=24*flutter
 			bank+=0.167*flutter
 		reach=weight*(0.36+0.64*accent)
+		if not special and _strike_count(slot)>1:
+			var extra:=0.0
+			for hit in range(1,_strike_count(slot)):
+				var impact:=0.4+hit*(0.16 if _strike_count(slot)==3 else 0.27)
+				extra+=sin(TAU*smoothstep(impact-0.09,impact+0.09,p))
+			angles.x+=85*extra
+			left.x-=85*extra*weight
+			yaw+=0.3*extra*weight
+			center.z-=0.12*absf(extra)*weight
 		if special:
-			var finale:=sin(PI*smoothstep(0.52,0.925,p))
+			var hero_id:=3 if _kind==ZHAO else _kind
+			var envelope:=smoothstep(0,0.12,p)*(1-smoothstep(0.84,1,p))
+			weight=envelope
+			var stroke:=0.0
+			for impact:float in CombatMove.BURST_BEATS[hero_id]:
+				stroke+=smoothstep(impact-0.085,impact+0.055,p)
+			f.air=CombatMove.burst_height(hero_id,p)
+			center=Vector3(0,0.892+0.017*breath-0.048*cos(beat*2)*pace+f.air-0.16*envelope,-0.22*envelope)
+			f.wide=0.28*envelope
+			f.knee=0.42*envelope
+			f.step=0.45*envelope
+			turn=0
+			reach=envelope
 			match _kind:
 				LIU:
-					angles.y+=45*finale
-					left.y-=24*finale
-					bank-=0.44*finale
+					turn=TAU*smoothstep(0.2,0.81,p)
+					yaw=lerpf(yaw,-0.6+0.5*sin(stroke*PI),envelope)
+					bank=lerpf(bank,-0.28*sin(stroke*PI),envelope)
+					lean=lerpf(lean,-0.22,envelope)
+					angles=Vector2(135*cos(stroke*PI),25*sin(stroke*PI)+12)
+					left=left.lerp(Vector2(-135*cos(stroke*PI+0.35),-20*sin(stroke*PI)+18),envelope)
 				GUAN:
-					angles.y-=44*finale
-					center.y+=0.15*finale
+					var sweep:=smoothstep(0.27,0.47,p)
+					var cleave:=smoothstep(0.63,0.8,p)
+					turn=TAU*sweep
+					yaw=lerpf(yaw,-0.85+1.6*cleave,envelope)
+					lean=lerpf(lean,lerpf(-0.27,0.48,cleave),envelope)
+					bank=lerpf(bank,-0.24,envelope)
+					angles=Vector2(-135+450*sweep-350*cleave,12+62*sin(PI*smoothstep(0.47,0.74,p))-35*cleave)
 				ZHANG:
-					lean+=0.46*finale
-					angles.y+=39*finale
-					center.y+=0.27*finale
+					var crash:=smoothstep(0.53,0.68,p)
+					yaw=lerpf(yaw,-0.65+1.0*crash,envelope)
+					lean=lerpf(lean,lerpf(-0.55,0.63,crash),envelope)
+					bank=lerpf(bank,0.12,envelope)
+					angles=Vector2(25+25*crash,78-104*crash)
+					f.wide=0.45*envelope
+					center.y-=0.20*sin(PI*smoothstep(0.60,0.86,p))
 				ZHAO:
-					angles.y-=63*finale
-					lean-=0.66*finale
-					f.air+=0.44*finale
-					center.y+=0.44*finale
+					var rise:=smoothstep(0.18,0.34,p)
+					var dive:=smoothstep(0.68,0.80,p)
+					turn=-TAU*smoothstep(0.32,0.65,p)
+					yaw=lerpf(yaw,-0.4+0.8*dive,envelope)
+					lean=lerpf(lean,-0.32+0.85*dive,envelope)
+					bank=lerpf(bank,-0.24,envelope)
+					angles=Vector2(75-75*rise+30*sin(PI*stroke),-24+100*rise-115*dive)
+					f.knee=0.7*envelope
 		if form=="rush":
 			lean-=0.36*weight
 			f.step+=0.27*weight
@@ -495,7 +563,7 @@ func _band(path:Array[Transform3D],length:float,width:float,outer:Color,inner:Co
 func _light(path:Array[Transform3D],length:float,strength:float,wide:bool)->void:
 	var color:Color=COLORS[_kind]
 	var bright:=Color("fffbde") if _kind!=ZHAO else Color("e6ffff")
-	var width:=length*(0.49 if wide else 0.32)
+	var width:=length*(0.67 if wide else 0.43)
 	_band(path,length,width,Color(color,strength*0.95),Color(color,0.0))
 	_band(path,length+0.016,width*0.143,Color(bright,strength),Color(bright,0.73*strength))
 	_band(path,length*1.073,width*0.053,Color(color,strength),Color(color,0.15*strength))
@@ -518,7 +586,7 @@ func pose(t:float,run:float,action:String,progress:float,combo:int)->void:
 		return
 	# 按动画进度回采，命中停顿和低帧率不依赖上一帧缓存。
 	var start:=0.091 if special or action=="parry" else 0.21
-	var stop:=0.936 if special or absf(SCORES[_kind][slot][STEP].z)>0 else 0.76
+	var stop:=0.936 if special or _strike_count(slot)>1 or absf(SCORES[_kind][slot][STEP].z)>0 else 0.76
 	if p<=start or p>=stop:
 		return
 	var strength:=smoothstep(start,start+0.13,p)*(1.0-smoothstep(stop-0.18,stop,p))

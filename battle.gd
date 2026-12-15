@@ -134,10 +134,11 @@ class Unit:
 		technique=null
 		beat=0
 	func pose_phase()->float:
+		var opening:=technique.beat_time(0) if technique else 0.4
 		if wind>0:
-			return 0.4*(1-wind/maxf(0.01,telegraph))
-		var tail:=technique.duration*0.6 if technique else (BOSS_RECOVERY if kind==5 else RECOVERY)
-		return 1-0.6*recovery/tail
+			return opening*(1-wind/maxf(0.01,telegraph))
+		var tail:=technique.duration*(1-opening) if technique else (BOSS_RECOVERY if kind==5 else RECOVERY)
+		return 1-(1-opening)*recovery/tail
 	var braced:=false
 	var shield_slot:=Vector3.ZERO
 	var next:=-1
@@ -174,9 +175,10 @@ class Unit:
 	var sequence := 0
 	var launch := 0.0
 	var launch_peak:=1.85
+	var launch_duration:=0.55
 
 	func launch_height()->float:
-		var phase:=clampf(launch/0.55,0,1)
+		var phase:=clampf(launch/launch_duration,0,1)
 		return launch_peak*4.0*phase*(1.0-phase)
 
 	var aim := Vector3.ZERO
@@ -226,7 +228,7 @@ class Unit:
 	func snapshot() -> Array:
 		return [pos, face, hp, wait, wind, dash, stun, recoil, moving, target, fall,
 			style,telegraph,recovery,flash,sequence,launch,aim,followup,kind,elite,melee,officer,braced,shield_slot,gear,beat,
-			[technique.mode,technique.combo,technique.variant] if technique else [],takedowns,wounds,launch_peak]
+			[technique.mode,technique.combo,technique.variant] if technique else [],takedowns,wounds,launch_peak,launch_duration]
 
 	func restore(row: Array):
 		intercept=-2
@@ -251,6 +253,7 @@ class Unit:
 		sequence = row[15]
 		launch = row[16]
 		launch_peak=row[30] if row.size()>30 else 1.85
+		launch_duration=row[31] if row.size()>31 else 0.55
 		aim = row[17]
 		followup = row[18]
 		kind = row[19]
@@ -455,7 +458,7 @@ func _combo():
 		_rage_budget -= gain
 		rage = minf(100.0, rage + gain)
 
-func _damage(u: Unit, amount: float, impulse: Vector3, by_player: bool, source:Unit=null, lift:=0.0):
+func _damage(u: Unit, amount: float, impulse: Vector3, by_player: bool, source:Unit=null,lift:=0.0,flight_time:=0.55):
 	if u.hp <= 0:
 		return
 	if u == boss:
@@ -464,7 +467,8 @@ func _damage(u: Unit, amount: float, impulse: Vector3, by_player: bool, source:U
 			return
 	if by_player and campaign.duel and u != boss:
 		return
-	var blocked:=u.braced and u.stun<=0 and u.face.dot(impulse.normalized()) < -0.45
+	var incoming:Vector3=(u.pos-player).slide(Vector3.UP).normalized() if by_player and action=="musou" else impulse.normalized()
+	var blocked:=u.braced and u.stun<=0 and u.face.dot(incoming)<-0.45
 	if blocked:
 		amount*=0.06
 		if by_player:
@@ -478,7 +482,7 @@ func _damage(u: Unit, amount: float, impulse: Vector3, by_player: bool, source:U
 		if source and u.hp<=0:
 			source.takedowns+=1
 	if not blocked and u.hp<previous_hp and player.distance_squared_to(u.pos)<32*32:
-		effect.emit("blood",u.pos+Vector3.UP,impulse,1.6 if u.hp<=0 else (1.0 if by_player else 0.5))
+		effect.emit("blood",u.pos+Vector3.UP*(1+u.launch_height()),impulse,1.6 if u.hp<=0 else (1.0 if by_player else 0.5))
 	if by_player:
 		_combo()
 		u.flash = 0.091
@@ -507,7 +511,7 @@ func _damage(u: Unit, amount: float, impulse: Vector3, by_player: bool, source:U
 			if u==boss:
 				finish_focus=u.pos
 				message("敌将已讨取")
-		effect.emit("spark", u.pos + Vector3.UP, impulse.normalized(), 2 if u.hp <= 0 else 1)
+		effect.emit("spark", u.pos+Vector3.UP*(1+u.launch_height()),impulse.normalized(), 2 if u.hp <= 0 else 1)
 	if blocked and u.hp>0:
 		return
 	u.braced=false
@@ -523,8 +527,9 @@ func _damage(u: Unit, amount: float, impulse: Vector3, by_player: bool, source:U
 	u.stun = maxf(u.stun,0.18 if u.kind==5 or u.elite else 0.35)
 	if by_player and u != boss and (lift>0 or (action=="heavy" and form!="rush" and combo in [1,4])):
 		u.launch_peak=lift if lift>0 else 1.85
-		u.launch = 0.55
-		u.stun = maxf(u.stun,0.55)
+		u.launch_duration=flight_time
+		u.launch=flight_time
+		u.stun=maxf(u.stun,flight_time)
 	u.wind = 0
 	u.recovery=0
 	u.dash = 0
@@ -661,8 +666,11 @@ func _attack():
 	var radius := move_set.radius + build.radius(action)
 	if special and level >= 3:
 		radius += 2.0
-	if special or action == "counter" or (heavy and last and hero == 2):
-		effect.emit(action, player, face, radius)
+	if special:
+		var height:=Move.burst_height(hero,progress) if hero==3 else 0.0
+		effect.emit(move_set.burst_effect(_next_beat),player+Vector3.UP*height,face,radius)
+	elif action=="counter" or (heavy and last and hero==2):
+		effect.emit(action,player,face,radius)
 	var old:=hits
 	var ordered:Array[Vector2]=[]
 	var limit:=HEAVY_TARGETS if heavy else LIGHT_TARGETS+int(combo==4)
@@ -697,9 +705,7 @@ func _attack():
 			d=face
 		var damage:=_player_damage(u,power)
 		var push:=18.0 if heavy else 8.0
-		if special:
-			push=58.0
-		elif form=="rush":
+		if form=="rush":
 			push=54.0 if heavy else 42.0
 			d=(face*1.6+d).normalized()
 		if u.kind==1 and not u.braced and not heavy and not special and u.face.dot(d)<-0.2:
@@ -707,11 +713,22 @@ func _attack():
 			if form!="rush":
 				push=3
 		var lift:=0.0
-		if last and (special or form=="rush"):
-			lift=3.2 if special else (2.6 if heavy else 1.9)
-			if u.elite:
-				lift*=0.65
-		_damage(u,damage,d*(push if last else (2.0 if u.braced else -2.0)),true,null,lift)
+		var flight_time:=0.55
+		var impulse:=d*(push if last else (2.0 if u.braced else -2.0))
+		if special:
+			impulse=move_set.burst_impulse(_next_beat,d,face)
+			lift=move_set.burst_lift(_next_beat)
+			if hero==3 and _next_beat==0:
+				flight_time=duration*(move_set.beat_time(2)-move_set.beat_time(0))
+			elif hero==2:
+				flight_time=0.85
+		elif last and form=="rush":
+			lift=2.6 if heavy else 1.9
+		if u.elite:
+			lift*=0.65
+		_damage(u,damage,impulse,true,null,lift,flight_time)
+		if special and hero==3 and last and u.launch>0:
+			u.launch=0
 	if break_gate(power,radius) or ((stage!=3 or last) and campaign.strike(self,power,radius)):
 		_combo()
 	if hits > old:
@@ -719,7 +736,7 @@ func _attack():
 		var strong := last and (heavy or special or combo == 4)
 		shake = 1.0 if strong else 0.32
 		pulse = 1.0 if strong else 0.31
-		_stop = 0.067 if strong else (0.028 if last else 0.016)
+		_stop=(0.105 if hero in [1,2] else 0.075) if strong else (0.038 if last else 0.024)
 		sound.emit("hit")
 
 func _start_move(mode: String, branch: int):
@@ -872,14 +889,16 @@ func _control(dt: float, move: Vector3, held: Dictionary, tapped: Dictionary):
 	if action != "idle" and action != "guard":
 		var before:=progress
 		progress = minf(1.0, progress + dt / duration)
-		if action in ["heavy","light","musou","counter"] and _next_beat < move_set.beats:
+		while action in ["heavy","light","musou","counter"] and _next_beat < move_set.beats:
 			var impact_at:=move_set.beat_time(_next_beat)
 			var sweep_at:=maxf(0.01,impact_at-0.085/duration)
 			if before<sweep_at and progress>=sweep_at:
 				sound.emit("sweep" if action!="light" or form=="rush" else "swish")
 			if progress>=impact_at:
 				_attack()
-				_next_beat += 1
+				_next_beat+=1
+			else:
+				break
 		if progress >= 1:
 			action = "idle"
 	var running:=action=="idle" and jumping<=0 and move.length_squared()>0.04
@@ -1076,7 +1095,7 @@ func _release(u: Unit, i: int, target: Unit):
 	elif u.weapon in [Move.Weapon.LANCE,Move.Weapon.BOW]:
 		u.wait=_rng.randf_range(1.7,3.8)
 	if u.technique:
-		u.recovery=u.technique.duration*0.6
+		u.recovery=u.technique.duration*(1-u.technique.beat_time(0))
 		u.wait+=u.recovery
 		_weapon_beat(u)
 		return
@@ -1123,7 +1142,9 @@ func _weapon_beat(u:Unit)->void:
 	var damage:=u.force*clampf(move.power/90,0.8,2.4)/move.beats
 	u.beat+=1
 	if u.pos.distance_squared_to(player)<32*32:
-		effect.emit(move.mode,u.pos,u.face,reach)
+		var event:=move.burst_effect(u.beat-1) if move.mode=="musou" else move.mode
+		var lift:=Move.burst_height(move.weapon,u.pose_phase()) if move.mode=="musou" and move.weapon==Move.Weapon.SILVER else 0.0
+		effect.emit(event,u.pos+Vector3.UP*lift,u.face,reach)
 	if u.kind!=4 and _connects(u,player,reach) and campaign.terrain.clear_line(u.pos,player):
 		_incoming(u,damage)
 	if u.stun>0 or u.hp<=0:

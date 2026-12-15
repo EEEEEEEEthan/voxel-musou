@@ -56,6 +56,9 @@ const SPRINT_LIGHT:=["逐风双剪","飞骑横断","奔雷突","流星赶月"]
 const SPRINT_HEAVY:=["破阵并莲","踏浪断江","猛虎撞阵","长虹贯日"]
 const AIR_LIGHT:=["凌空燕返","云中月","飞雷扫","穿云"]
 const AIR_HEAVY:=["双星坠","天门落","撼山","银龙坠"]
+const BURST_BEATS:=[[0.26,0.44,0.62,0.80],[0.38,0.74],[0.64],[0.26,0.50,0.78]]
+const BURST_DURATION:=[1.80,1.95,1.85,2.10]
+var weapon:int
 var mode:String
 var combo:int
 var variant:=""
@@ -68,6 +71,7 @@ var beats: int
 var duration: float
 
 func _init(hero: int, action: String, branch: int, form:=""):
+	weapon=hero
 	mode=action
 	combo=branch
 	variant=form
@@ -104,13 +108,15 @@ func _init(hero: int, action: String, branch: int, form:=""):
 			power = [420,478,508,447][hero]
 			radius = [9.8,11.5,10.6,11.0][hero]
 			spread = -1
-			step = [4,1,0,6][hero]
-			beats = [3,2,1,3][hero]
+			step=[3,0.8,0,2][hero]
+			beats=BURST_BEATS[hero].size()
 			duration = 0.88
 	# 延长动作时保留每招的进身距离。
 	var original:=duration
 	duration=duration*1.18+(0.10 if mode=="light" else 0.06)
 	step*=original/duration
+	if mode=="musou":
+		duration=BURST_DURATION[hero]
 	var heavy:=mode=="heavy"
 	if form=="rush":
 		title=SPRINT_HEAVY[hero] if heavy else SPRINT_LIGHT[hero]
@@ -133,4 +139,32 @@ func reach()->float:
 	return minf(radius,5.2 if mode in ["heavy","counter"] else 3.85)
 
 func beat_time(i: int) -> float:
-	return 0.4 + i * (0.16 if beats == 3 else 0.27)
+	if mode=="musou":
+		return BURST_BEATS[weapon][i]
+	return 0.4+i*(0.16 if beats==3 else 0.27)
+static func burst_height(hero:int,p:float)->float:
+	match hero:
+		0:return 0.65*sin(PI*smoothstep(0.16,0.8,p))
+		1:return 0.18*sin(PI*smoothstep(0.2,0.74,p))
+		2:return 3.8*sin(PI*smoothstep(0.14,0.64,p))
+		3:
+			var t:=clampf((p-0.26)/(0.78-0.26),0,1)
+			return 4.6*4*t*(1-t)
+	return 0.0
+func burst_effect(beat:int)->String:
+	return ["musou_pair","musou_moon","musou_thunder","musou_rise" if beat<beats-1 else "musou_fall"][weapon]
+func burst_impulse(beat:int,direction:Vector3,forward:Vector3)->Vector3:
+	var last:=beat==beats-1
+	match weapon:
+		0:return direction*(34.0 if last else -8.0)+direction.cross(Vector3.UP)*(0.0 if last else 12.0)
+		1:return direction*(48.0 if last else 4.0)+direction.cross(Vector3.UP)*(12.0 if last else 16.0)
+		2:return direction*68.0
+		3:return (direction*0.6+forward).normalized()*(42.0 if last else 1.0)
+	return Vector3.ZERO
+func burst_lift(beat:int)->float:
+	match weapon:
+		0:return 2.2 if beat==beats-1 else 0.0
+		1:return 2.8 if beat==beats-1 else 0.0
+		2:return 4.2
+		3:return 4.6 if beat==0 else 0.0
+	return 0.0

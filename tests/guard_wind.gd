@@ -28,11 +28,11 @@ func _ready()->void:
 			for beat in b.move_set.beats:
 				b._next_beat=beat
 				b._attack()
-			check(u.hp>0 and u.recoil.length()>50,"完整无双留下残血并击退")
+			check(u.hp>0 and u.recoil.length()>8,"完整无双留下残血并强于普攻击退")
 			b._start_move("light",1)
 			b._attack()
 			check(u.hp==0,"一次轻击完成补刀")
-	for cmd in ["light","heavy","musou"]:
+	for cmd in ["light","heavy"]:
 		var u:=Battle.Unit.new(0,b.player+b.face*2,0)
 		b.units[1]=u
 		b.run_time=1
@@ -61,6 +61,7 @@ func _ready()->void:
 		b._next_beat=beat
 		b._attack()
 	check(shield.hp>full*0.9 and shield.launch==0 and shield.recoil.is_zero_approx(),"正面盾墙抵挡无双各段")
+	_bursts()
 	_guards(b)
 	print("破风、击退和亲卫测试，失败 ",failures)
 	await get_tree().process_frame
@@ -115,3 +116,61 @@ func _guards(b:Battle)->void:
 		tested=true
 		break
 	check(tested,"场上存在追击队伍")
+func _bursts()->void:
+	var peaks:Array[float]=[]
+	var pushes:Array[float]=[]
+	for hero in 4:
+		var b:=Battle.new(0,hero,1,1)
+		b.player=b.campaign.terrain.at(0,9)
+		b.face=Vector3.FORWARD
+		for unit in b.units:
+			unit.hp=0
+		var foe:=Battle.Unit.new(0,b.player+b.face*2,0)
+		b.units[1]=foe
+		var shield:=Battle.Unit.new(1,b.player+b.face*3,0)
+		shield.face=-b.face
+		shield.braced=true
+		b.units[2]=shield
+		var shield_hp:=shield.hp
+		b._start_move("musou",0)
+		var opening_hp:=foe.hp
+		b._control(b.duration*(b.move_set.beat_time(0)-0.01),Vector3.ZERO,{},{})
+		check(foe.hp==opening_hp,"蓄势不提前结算伤害")
+		var peak:=0.0
+		var resumed:=false
+		var previous_hp:=foe.hp
+		var impacts:=0
+		var final_push:=0.0
+		while b.action=="musou":
+			b._advance_unit(1,foe,1.0/120)
+			b._control(1.0/120,Vector3.ZERO,{},{})
+			peak=maxf(peak,foe.launch_height())
+			if foe.hp<previous_hp:
+				impacts+=1
+				previous_hp=foe.hp
+				final_push=foe.recoil.length()
+			if foe.launch>0 and not resumed:
+				var copy:=Battle.Unit.new(0,Vector3.ZERO,0)
+				copy.restore(foe.snapshot())
+				check(is_equal_approx(copy.launch_height(),foe.launch_height()) and copy.launch_duration==foe.launch_duration,"浮空续战保留时长与高度")
+				resumed=true
+			if hero==3 and b._next_beat==2:
+				check(foe.launch>0,"升龙第二击仍在空中")
+		check(impacts==b.move_set.beats and foe.hp>0,"实时时序吃满无双各段并保留补刀")
+		check(shield.hp>shield_hp*0.9 and shield.launch==0 and shield.recoil.is_zero_approx(),"各武将无双都保留正面盾墙保护")
+		if hero==3:
+			check(foe.launch==0,"银龙下砸落地")
+		peaks.append(peak)
+		pushes.append(final_push)
+		var officer:=Battle.Unit.new(0,b.player+b.face*20,0)
+		officer.technique=Battle.Move.new(hero,"musou",0)
+		b._release(officer,0,null)
+		check(is_equal_approx(officer.pose_phase(),officer.technique.beat_time(0)),"同兵器武将首击动作与伤害同步")
+		officer.recovery=0
+		check(is_equal_approx(officer.pose_phase(),1),"武将收招完成")
+		b._start_move("musou",0)
+		var beats:=b.move_set.beats
+		b._control(b.duration,Vector3.ZERO,{},{})
+		check(b._next_beat==beats,"低帧率跨越打点不丢失多段结算")
+	check(peaks[3]>peaks[0] and peaks[2]>peaks[1],"升龙与震地具备更高浮空")
+	check(pushes[2]>pushes[0] and pushes[2]>pushes[3],"震地有最强向外冲击")

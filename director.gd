@@ -114,7 +114,8 @@ func follow(b: Battle, dt: float):
 		desired=desired.lerp(sweep,fanfare)
 		lens+=6*fanfare
 	_offset = _offset.lerp(desired,1-exp(-12*dt)) if not _offset.is_zero_approx() else desired
-	var pivot:=center+Vector3.UP*(1.52+b.air_height*0.49)
+	var burst_lift:float=b.Move.burst_height(b.hero,b.progress) if b.action=="musou" else 0.0
+	var pivot:=center+Vector3.UP*(1.52+(b.air_height+burst_lift)*0.49)
 	var look := pivot + forward*(1.1+wide*17) + side*0.34 + _focus_pull
 	if locked:
 		look += aim.limit_length(6)*0.28

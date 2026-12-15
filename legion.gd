@@ -283,22 +283,23 @@ func burst(mode: String, at: Vector3, dir: Vector3, radius: float):
 	if mode=="blood":
 		_spray(at,dir,radius)
 		return
+	var special:=mode.begins_with("musou")
 	var color:=sim.aura_color()
 	if mode == "triumph":
 		color = SUN
 	if mode in ["spark", "slam"]:
 		color = RED if mode == "slam" else SUN
 	if mode != "spark":
-		var life := 0.29 if mode == "light" else (0.68 if mode == "musou" else 0.43)
+		var life := 0.29 if mode == "light" else (0.72 if special else 0.43)
 		waves.append([mode, at, dir, radius, color, 0.0, life])
-	var n := 94 if mode in ["musou","triumph"] else (10 if mode != "spark" else int(radius * 3))
+	var n := 94 if special or mode=="triumph" else (10 if mode != "spark" else int(radius * 3))
 	for i in n:
 		if shards.size() >= 580:
 			break
 		var v := Vector3(_rng.randf_range(-1,1), _rng.randf_range(0.16,1.2), _rng.randf_range(-1,1))
 		if mode == "spark":
 			v += dir * 0.75
-		v *= _rng.randf_range(4.0, 9.0) if mode != "musou" else 20
+		v *= _rng.randf_range(4.0, 9.0) if not special else 20
 		shards.append([at, v, _rng.randf_range(0.25, 0.68), color if i % 3 else PALE])
 
 func _shadow(p: Vector3, i: int, size: float):
@@ -662,6 +663,57 @@ func _vortex(center:Vector3,r:float,k:float,tint:Color)->void:
 			last=p
 			edge=q
 
+func _blade_line(a:Vector3,b:Vector3,width:float,color:Color)->void:
+	var side:=(b-a).cross(Vector3.UP).normalized()*width
+	for v in [a-side,a+side,b,a+side,b+side,b]:
+		streak.surface_set_color(color)
+		streak.surface_add_vertex(v)
+func _draw_burst(w:Array,k:float)->void:
+	var origin:Vector3=w[1]
+	var radius:float=w[3]
+	var tint:=Color(w[4],0.85*(1-k))
+	var white:=Color(PALE,1-k)
+	var forward:Vector3=w[2]
+	var side:=forward.cross(Vector3.UP)
+	var yaw:=atan2(forward.x,-forward.z)
+	var grow:=1-pow(1-k,3)
+	match w[0]:
+		"musou_pair":
+			for sign_value:int in [-1,1]:
+				var center:=origin+Vector3.UP*(1.3+0.8*k)+side*sign_value*0.6
+				_strip(center,radius*(0.85-0.32*k),0.65,tint,yaw+sign_value*k*5,PI*1.35,0.75)
+				var axis:Vector3=(forward+side*sign_value*0.7).normalized()*radius*grow
+				_blade_line(center-axis,center+axis,0.23*(1-k),white)
+		"musou_moon":
+			var r:=radius*grow
+			var center:=origin+Vector3.UP*1.2
+			_strip(center,r,1.15,tint,yaw-2.6+k*3.5,5.4,0.65,true)
+			_strip(center,r+0.04,0.13,white,yaw-2.6+k*3.5,5.4,0.65)
+			_strip(center+Vector3.UP*0.5,r*0.85,0.34,tint,yaw-2.9+k*3.5,4.2,0.5)
+		"musou_thunder":
+			var r:=radius*grow
+			var center:=origin+Vector3.UP*0.18
+			_strip(center,r,0.9,tint,0,TAU,0.08)
+			_strip(center,r*0.72,0.15,white)
+			var spokes:=12 if high else 8
+			for n in spokes:
+				var ray:=Vector3(sin(n*TAU/spokes),0,cos(n*TAU/spokes))
+				var tip:=center+ray*r
+				tip.y=sim.campaign.terrain.height(tip)+0.1
+				_blade_line(center+ray*r*0.35,tip,0.16*(1-k),tint)
+		"musou_rise":
+			var center:=origin+Vector3.UP*(0.7+k*3.2)
+			for n in 3:
+				_strip(center+Vector3.UP*n*0.8,radius*(0.55-0.25*k),0.32,tint,yaw+k*7+n*2,4.4,0.5)
+			if high:
+				_vortex(origin,radius*0.62,k,w[4])
+		"musou_fall":
+			var center:=origin+Vector3.UP*0.16
+			_strip(center,radius*grow,0.55,tint)
+			for n in 5:
+				var a:=n*TAU/5
+				var start:=center+Vector3(sin(a),6*(1-k),cos(a))*1.4
+				_blade_line(start,center+forward*radius*grow,0.18*(1-k),white)
 func _draw_fx(dt: float, menu: bool):
 	_draw_blood(dt)
 	var j := 0
@@ -739,19 +791,13 @@ func _draw_fx(dt: float, menu: bool):
 		if k >= 1:
 			waves.remove_at(i)
 			continue
+		if String(w[0]).begins_with("musou_"):
+			_draw_burst(w,k)
+			continue
 		var r: float = w[3] * (1.0 - pow(1.0-k, 3.0))
 		var p: Vector3 = w[1] + Vector3.UP * (0.19 if w[0] == "slam" else 1.3-k*0.57)
 		var angle := atan2(w[2].x,-w[2].z) - 2.5 + k * 1.2
 		var arc := 4.5 if w[0] == "light" else TAU
 		_strip(p, r,0.55,Color(w[4],1-k),angle,arc,0.36)
 		_strip(p, r+0.06,0.09,Color(PALE,1-k),angle,arc,0.36)
-		if w[0] == "musou":
-			if high:
-				_vortex(p,r,k,w[4])
-				var glow:=Color(w[4],0.56*(1-k))
-				_strip(p,r,minf(r,2.8),glow,angle,TAU,0.36,true)
-				_strip(p,r,-0.95,glow,angle,TAU,0.36,true)
-				_strip(p,r,0.14,Color("fffde8",1-k),angle,TAU,0.36)
-			_strip(p + Vector3.UP*k*2,r*0.7,0.36,Color(SUN,1-k),0,TAU,0.78)
-			_strip(p - Vector3.UP*0.4,r*0.92,0.23,Color(PALE,1-k),0,TAU,0.96)
 	streak.surface_end()
