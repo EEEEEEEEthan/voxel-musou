@@ -151,16 +151,13 @@ func _init(hero: int, action: String, branch: int, form:=""):
 		power*=1.17
 		beats=AIR_BEATS[hero].size() if heavy else 1
 
-func hits_all()->bool:
-	return mode=="musou" or (aerial() and weapon in [Weapon.PAIR,Weapon.SERPENT])
-
 func reach(beat:=-1)->float:
-	# 旋转时按剑身范围结算，落地震波另算，不受地面近战距离上限限制。
-	if aerial() and (beat<0 or beat==beats-1):
+	# 不指定打点时，预警和索敌使用整招的最大半径。
+	if aerial():
 		if weapon==Weapon.PAIR:
-			return 6.0
+			return 3.5 if beat>=0 and beat<beats-1 else 4.2
 		if weapon==Weapon.SERPENT:
-			return 6.5
+			return 6.0
 	if casts_wave():
 		return WAVE_RANGE
 	if mode=="musou":

@@ -320,11 +320,13 @@ func _dense_landings(b:Battle)->void:
 		b._start_move("heavy",0)
 		var move:=b.move_set
 		var center:=origin+b.face*move.travel_at(1)
+		var landing_radius:=4.2 if hero==0 else 6.0
 		# 三圈士兵围住落点，外圈前端只能被落地震波扫到。
 		for i in 36:
-			var offset:=Vector3.RIGHT.rotated(Vector3.UP,TAU*(i%12)/12)*(1.5+1.3*floori(i/12.0))
+			var ring:=lerpf(1.5,landing_radius-0.1,floori(i/12.0)*0.5)
+			var offset:=Vector3.RIGHT.rotated(Vector3.UP,TAU*(i%12)/12)*ring
 			b.units[i]=Battle.Unit.new(3,center+offset,0)
-		b.units[36]=Battle.Unit.new(3,center+b.face*(move.reach()+0.4),0)
+		b.units[36]=Battle.Unit.new(3,center+b.face*(landing_radius+0.15),0)
 		b.units[37]=Battle.Unit.new(4,center+Vector3.RIGHT,0)
 		var previous:=b.hits
 		for beat in move.beats:
@@ -335,9 +337,13 @@ func _dense_landings(b:Battle)->void:
 					launched+=1
 			print(move.title," 第 ",beat+1," 段命中 ",b.hits-previous," 人，击飞 ",launched," 人")
 			if beat<move.beats-1:
-				check(b.hits-previous>b.HEAVY_TARGETS and launched==0,"双剑旋转按当前范围伤害，落地前不击飞")
+				var expected:=0
+				for i in 36:
+					if b.units[i].pos.distance_to(b.player)<=3.5:
+						expected+=1
+				check(b.hits-previous==expected and launched==0,"双剑只伤及旋转半径内的敌人，落地前不击飞")
 			else:
-				check(launched==36 and b.hits-previous==36,"落地重新判定整圈目标，不受地面重击人数限制")
+				check(launched==36 and b.hits-previous==36,"落地重新判定整圈目标，不受人数限制")
 			previous=b.hits
 		check(b.units[36].hp==Battle.VITALITY[3] and b.units[37].hp==Battle.VITALITY[4],"震波不伤圈外目标与友军")
 

@@ -493,23 +493,60 @@ func _spacing()->void:
 	b._orders()
 	b._contacts(0.1)
 	check(c.pos.distance_to(a.pos)>0,"重叠单位必须分开")
-	for i in 30:
-		b.units[i].pos=b.player+Vector3.FORWARD*2
-	b._start_move("light",1)
-	b._attack()
-	var strikes:=b.hits
-	check(strikes>0 and strikes<=b.LIGHT_TARGETS,"轻击不能扫掉整片人群")
-	for i in 30:
-		b.units[i].hp=1000
-	b._start_move("heavy",3)
-	for i in b.move_set.beats:
-		b._attack()
-		b._next_beat+=1
-	var damaged:=0
-	for i in 30:
-		if b.units[i].hp<1000:
-			damaged+=1
-	check(damaged==b.HEAVY_TARGETS and b.hits-strikes==damaged*b.move_set.beats,"多段重击每段都可命中同一批人，整招共用人数上限")
+	_melee_area(b)
+
+func _melee_area(b:Battle)->void:
+	for unit in b.units:
+		unit.hp=0
+	b.player=b.campaign.terrain.at(0,9)
+	b.face=Vector3.FORWARD
+	# 24 人都在最窄的突刺扇面内，另放一个圈外敌人和一个贴身友军。
+	const COUNT:=24
+	for i in COUNT:
+		var at:=b.player+b.face*(1.9+0.4*(i%4))+Vector3.RIGHT*(floori(i/4.0)-2.5)*0.45
+		b.units[i]=Battle.Unit.new(0,at,0)
+	var near_pos:=b.units[0].pos
+	var far_pos:=b.player+b.face*9
+	b.units[COUNT]=Battle.Unit.new(0,far_pos,0)
+	var ally:=Battle.Unit.new(4,b.player,0)
+	ally.face=b.face
+	b.units[COUNT+1]=ally
+	for hero in Move.HERO_WEAPONS:
+		b.hero=hero
+		for mode in ["light","heavy"]:
+			for step in (range(1,5) if mode=="light" else range(5)):
+				b._start_move(mode,step)
+				for beat in b.move_set.beats:
+					# 每段交换一名圈内敌人与圈外敌人的位置。
+					var outside:=COUNT if beat%2==0 else 0
+					b.units[outside].pos=far_pos
+					b.units[COUNT-outside].pos=near_pos
+					for i in COUNT+1:
+						b.units[i].hp=1000
+					var prior:=b.hits
+					b._attack()
+					b._next_beat+=1
+					check(b.hits-prior==COUNT,b.move_set.title+" 每段命中全部范围内敌人")
+					for i in COUNT+1:
+						check((b.units[i].hp<1000)==(i!=outside),b.move_set.title+" 不漏判也不越界")
+			b.units[0].pos=near_pos
+			b.units[COUNT].pos=far_pos
+			var rear:=Battle.Unit.new(0,b.player-b.face*2.5,0)
+			b.units[COUNT+2]=rear
+			b._start_move(mode,1 if mode=="light" else 0)
+			b._attack()
+			check(rear.hp==Battle.VITALITY[0],"正面招式不能打到近身圆外的背后敌人")
+			rear.hp=0
+			# 同兵器友将也应逐个命中。
+			ally.technique=b.move_set
+			ally.beat=0
+			for i in COUNT:
+				b.units[i].hp=1000
+			b._weapon_beat(ally)
+			for i in COUNT:
+				check(b.units[i].hp<1000,"同兵器武将的范围伤害不截断")
+	check(ally.hp==Battle.VITALITY[4],"范围攻击不误伤友军")
+
 func _riders()->void:
 	var b:=Battle.new(0,1,1)
 	var riders:=b.squads[b.ENEMIES/b.SQUAD_SIZE-7]

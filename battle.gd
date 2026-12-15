@@ -35,8 +35,6 @@ const STAGGER_TIME:=0.78
 const PUSH_TIME:=0.46
 const HEAVY_DRIVE:=0.34
 const RIDE_SPEED:=19.0
-const HEAVY_TARGETS:=8
-const LIGHT_TARGETS:=4
 const VOLLEY_TIME:=1.75
 const VOLLEY_RADIUS:=7.6
 const ORDER_INTERVAL:=0.32
@@ -446,7 +444,7 @@ var _crowd:=PackedInt32Array()
 var _active:Array[Unit]=[]
 var _contact_dt:=0.0
 var _troop_dt:=0.0
-var _cut:=PackedInt32Array()
+var _dash_hits:=PackedInt32Array()
 var _dash_objective:=false
 
 func _init(mission: int, general: int, rank: int, temper := 0):
@@ -807,7 +805,7 @@ func _move_phase(from:float,to:float)->void:
 	var old:=player
 	player=_move_along(old,face,distance)
 	if move_set.charges():
-		_path_hits(old,player,face,_power(),_cut,null,false)
+		_path_hits(old,player,face,_power(),_dash_hits,null,false)
 		if not _dash_objective:
 			_dash_objective=break_gate(_power(),Move.DASH_WIDTH) or campaign.strike(self,_power(),Move.DASH_WIDTH)
 			if _dash_objective:
@@ -842,13 +840,11 @@ func _attack():
 	elif action=="counter" or (heavy and last and hero==2):
 		effect.emit(action,player,face,radius)
 	if move_set.charges():
-		_path_hits(player,player,face,power,_cut,null,false)
+		_path_hits(player,player,face,power,_dash_hits,null,false)
 		return
 	var old:=hits
 	var hit_body:=false
-	var ordered:Array[Vector2]=[]
-	var limited:=not move_set.hits_all()
-	var limit:=HEAVY_TARGETS if heavy else LIGHT_TARGETS+int(combo==4)
+	# 近战逐段重算当前范围。剑气离手后按飞行路径独立结算。
 	for index in (0 if move_set.casts_wave() else units.size()):
 		var u:=units[index]
 		if u.kind==4 or (campaign.duel and u!=boss) or (u.hp<=0 and (u.fall<=0 or not u.soldier())):
@@ -860,21 +856,7 @@ func _attack():
 			continue
 		if not campaign.terrain.clear_line(player,u.pos):
 			continue
-		var distance:=to.length_squared()
-		if u.hp<=0:
-			distance+=radius*radius+1
-		elif u==boss or u.officer!="" or index==lock:
-			distance-=radius*radius
-		ordered.append(Vector2(distance,index))
-	ordered.sort()
-	for entry in ordered:
-		var index:=int(entry.y)
-		var u:=units[index]
-		if limited and index not in _cut:
-			if _cut.size()>=limit:
-				continue
-			_cut.append(index)
-		var d:=(u.pos-player).slide(Vector3.UP).normalized()
+		var d:=to.slide(Vector3.UP).normalized()
 		if d.is_zero_approx():
 			d=face
 		var damage:=_player_damage(u,power)
@@ -938,7 +920,7 @@ func _start_move(mode: String, branch: int):
 	move_set = Move.new(Move.HERO_WEAPONS[hero],mode,branch,form)
 	_begin(mode,move_set.duration)
 	_next_beat = 0
-	_cut.clear()
+	_dash_hits.clear()
 	_dash_objective=false
 	if move_set.aerial():
 		jumping=duration*Move.AIR_LAND[hero]
@@ -1389,7 +1371,6 @@ func _weapon_beat(u:Unit)->void:
 		_incoming(u,damage,false,special and last)
 	if u.stun>0 or u.hp<=0:
 		return
-	var remaining:=units.size() if move.hits_all() else (HEAVY_TARGETS if move.mode in ["heavy","counter"] else LIGHT_TARGETS+int(move.combo==4))
 	for other in units:
 		if other.hp<=0 or (other.kind==4)==(u.kind==4):
 			continue
@@ -1398,9 +1379,6 @@ func _weapon_beat(u:Unit)->void:
 			var lift:float=move.burst_lift(beat) if special else (Move.AIR_LIFT[move.weapon] if move.aerial() and last else 0.0)
 			var impulse:=move.burst_impulse(beat,d,u.face) if special else (d*22 if lift>0 else u.face*5)
 			_damage(other,damage,impulse,false,u,lift*(0.65 if other.elite else 1.0),0.55,d if special or move.aerial() else u.face)
-			remaining-=1
-			if remaining==0:
-				break
 
 func _advance_unit(i:int,u:Unit,dt:float,contact:Squad=null,intercept:=-2):
 	u.flash = maxf(0,u.flash-dt)
@@ -2626,7 +2604,7 @@ func snapshot() -> Dictionary:
 	data.motion=[run_time,wind_shell,jumping,air_used,form,plunge_height,burst_time]
 	data.airborne=airborne
 	data.flight=flight
-	data.cut=_cut.duplicate()
+	data.cut=_dash_hits.duplicate()
 	data.crescents=crescents
 	data.dash_objective=_dash_objective
 	data.forts=[]
@@ -2693,7 +2671,7 @@ func restore(data: Dictionary):
 		return
 	airborne=data.airborne
 	flight=data.flight
-	_cut=data.cut.duplicate()
+	_dash_hits=data.cut.duplicate()
 	crescents=data.get("crescents",[]).duplicate(true)
 	_dash_objective=data.get("dash_objective",false)
 	claimed=data.claimed
