@@ -604,8 +604,8 @@ func _hud():
 			sub = "[%s] 追击"%g.control_label("heavy")
 		elif b.blast>0:
 			sub = "无  双"
-		elif b.combo > 0:
-			sub = "轻 × %d"%b.combo + ("   强" if b.action == "heavy" else "")
+		elif b.chain_inputs!="":
+			sub = " · ".join(b.chain_inputs.split(""))
 		panel(35,171,218,75,PLATE)
 		panel(35,171,7,75,GOLD,3)
 		text(sub,60,196,16,JADE,true)

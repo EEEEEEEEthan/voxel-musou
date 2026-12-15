@@ -491,9 +491,7 @@ func _rockfall(b,dt:float)->void:
 			rock_victims.append(i)
 			b._damage(unit,48,Vector3(-5,0,21),false)
 			if unit.hp>0:
-				unit.launch_peak=1.85
-				unit.launch=0.55
-				unit.stun=maxf(unit.stun,0.55)
+				unit.toss(1.85,0.55)
 			b.effect.emit("spark",unit.pos+Vector3.UP,Vector3.UP,1.5)
 func _in_barrage(p:Vector3)->bool:
 	return absf(p.x)<6 and p.z<=2 and p.z>=-31
@@ -573,7 +571,7 @@ func _siege(b,dt:float)->void:
 					var archer=b.units[i]
 					if archer.hp>0:
 						archer.hp=0
-						archer.fall=0.55
+						archer.toss(0.72,0.42)
 				b.point=1
 				_work=0
 				progress=0
