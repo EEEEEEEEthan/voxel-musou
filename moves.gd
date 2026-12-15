@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 轻击的节拍、跨步、扇角和打点随武将变化。强击索引 0 为直出，1…4 为轻击段数。
+## 轻击的节拍、跨步、扇角和打点随武将变化。强击索引 0 为直出，1…4 为已完成的轻重击段数。
 enum Weapon { PAIR, MOON, SERPENT, SILVER, HALBERD, SABER, SHIELD, BOW, LANCE, PIKE }
 const HERO_WEAPONS:=[Weapon.PAIR,Weapon.MOON,Weapon.SERPENT,Weapon.SILVER]
 const RIG:=[0,1,2,4,3]
@@ -51,6 +51,10 @@ const HEAVY = [
 	[[141,7.0,0.72,12,1,0.49],[159,8.6,0.68,15,2,0.54],[203,7.8,0.38,8,3,0.61],
 	 [224,7.2,-1,2,1,0.62],[295,9.3,-0.21,10,3,0.81]],
 ]
+
+## 水平初速、挑空高度、滞空秒数。前三段可追击，回旋破围后以远抛收尾。
+const LAUNCH:=[Vector3(7,1.65,0.58),Vector3(6,3.25,0.82),Vector3(9,1.35,0.54),
+	Vector3(16,2.25,0.69),Vector3(45,4.1,0.94)]
 
 const SPRINT_LIGHT:=["逐风双剪","飞骑横断","奔雷突","流星赶月"]
 const SPRINT_HEAVY:=["破阵并莲","踏浪断江","猛虎撞阵","长虹贯日"]

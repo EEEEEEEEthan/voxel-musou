@@ -366,6 +366,24 @@ func _sample(t:float,run:float,action:String,p:float,slot:int)->Frame:
 					center.z-=0.46*drive
 					f.step+=0.34*drive
 					f.knee+=0.22*drive
+		if heavy and form=="" and _kind!=ENEMY:
+			match slot:
+				4: # 沉肩进身
+					center.z-=0.24*accent*weight
+					lean+=0.21*accent*weight
+				5: # 由下向上挑起
+					angles.y+=lerpf(-32,42,smoothstep(0.24,0.52,p))
+					center.y+=0.19*accent*weight
+					lean-=0.29*accent*weight
+				6: # 压低重心横扫
+					center.y-=0.13*accent*weight
+					bank+=0.38*accent*weight
+				7: # 拧腰回旋
+					turn+=TAU*smoothstep(0.12,0.63,p)
+				8: # 举起后重砸
+					angles.y+=48*sink-25*accent
+					lean+=0.34*accent*weight
+					f.wide+=0.21*weight
 		if form=="rush":
 			lean-=0.36*weight
 			f.step+=0.27*weight

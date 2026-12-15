@@ -179,10 +179,35 @@ class Unit:
 	var launch := 0.0
 	var launch_peak:=1.85
 	var launch_duration:=0.55
+	var launch_start:=0.0
+	var tilt_start:=0.0
+	var down:=0.0
+	const RISE:=0.42
+	const DOWN_TIME:=0.82
+	const LINGER:=2.4
+
+	func soldier()->bool:
+		return kind!=5 and officer==""
+
+	func toss(peak:float,seconds:float)->void:
+		tilt_start=prone() if launch>0 or down>0 or fall>0 else 0.0
+		launch_start=launch_height()
+		launch_peak=peak
+		launch_duration=seconds
+		launch=seconds
+		down=DOWN_TIME if soldier() and hp>0 else 0.0
+		stun=maxf(stun,seconds+down)
+		if hp<=0 and soldier():
+			fall=seconds+LINGER
+
+	func prone()->float:
+		if launch>0:
+			return lerpf(tilt_start,1.0,smoothstep(0,0.78,1-launch/launch_duration))
+		return 1.0 if hp<=0 else smoothstep(0,RISE,down)
 
 	func launch_height()->float:
 		var phase:=clampf(launch/launch_duration,0,1)
-		return launch_peak*4.0*phase*(1.0-phase)
+		return launch_start*phase+launch_peak*4.0*phase*(1.0-phase)
 
 	var aim := Vector3.ZERO
 	var followup := false
@@ -231,7 +256,7 @@ class Unit:
 	func snapshot() -> Array:
 		return [pos, face, hp, wait, wind, dash, stun, recoil, moving, target, fall,
 			style,telegraph,recovery,flash,sequence,launch,aim,followup,kind,elite,melee,officer,braced,shield_slot,gear,beat,
-			[technique.mode,technique.combo,technique.variant] if technique else [],takedowns,wounds,launch_peak,launch_duration,dash_hits]
+			[technique.mode,technique.combo,technique.variant] if technique else [],takedowns,wounds,launch_peak,launch_duration,dash_hits,launch_start,down,tilt_start]
 
 	func restore(row: Array):
 		intercept=-2
@@ -257,7 +282,11 @@ class Unit:
 		launch = row[16]
 		launch_peak=row[30] if row.size()>30 else 1.85
 		launch_duration=row[31] if row.size()>31 else 0.55
-		dash_hits=row[32].duplicate() if row.size()>32 else PackedInt32Array()
+		dash_hits=row[32].duplicate() if row.size()>32 and row[32] is PackedInt32Array else PackedInt32Array()
+		var offset:=33 if row.size()>32 and row[32] is PackedInt32Array else 32
+		launch_start=row[offset] if row.size()>offset else 0.0
+		down=row[offset+1] if row.size()>offset+1 else 0.0
+		tilt_start=row[offset+2] if row.size()>offset+2 else 0.0
 		aim = row[17]
 		followup = row[18]
 		kind = row[19]
@@ -352,6 +381,7 @@ var action := "idle"
 var progress := 0.0
 var duration := 0.0
 var combo := 0
+var chain_inputs:=""
 var hits := 0
 var record := 0
 var kills := 0
@@ -466,6 +496,11 @@ func _combo():
 
 func _damage(u: Unit, amount: float, impulse: Vector3, by_player: bool, source:Unit=null,lift:=0.0,flight_time:=0.55,incoming:=Vector3.ZERO):
 	if u.hp <= 0:
+		if by_player and u.fall>0 and u.soldier() and u.kind!=4 and not campaign.duel:
+			u.flash=0.091
+			u.recoil=impulse
+			effect.emit("spark",u.pos+Vector3.UP*(0.45+u.launch_height()),impulse.normalized(),1)
+			u.toss(lift if lift>0 else 0.52,flight_time if lift>0 else 0.32)
 		return
 	if u == boss:
 		amount *= campaign.damage_scale(self,by_player)
@@ -528,15 +563,17 @@ func _damage(u: Unit, amount: float, impulse: Vector3, by_player: bool, source:U
 	if u.kind == 4 and u.hp <= 0:
 		friends -= 1
 	if u.hp <= 0:
-		u.fall = 0.55
+		if not u.soldier():
+			u.fall = 0.55
 	elif u.kind == 5 and (amount < 140 or u.wind > 0 or u.dash > 0):
 		return
 	u.stun = maxf(u.stun,0.18 if u.kind==5 or u.elite else 0.35)
-	if u != boss and (lift>0 or (by_player and action=="heavy" and form!="rush" and combo in [1,4])):
-		u.launch_peak=lift if lift>0 else 1.85
-		u.launch_duration=flight_time
-		u.launch=flight_time
-		u.stun=maxf(u.stun,flight_time)
+	if u!=boss and lift>0:
+		u.toss(lift,flight_time)
+	elif by_player and u.officer!="" and u!=boss and action=="heavy" and combo in [1,4]:
+		u.toss(1.85,0.55)
+	elif u.hp<=0 and u.soldier():
+		u.toss(0.72,0.42)
 	u.wind = 0
 	u.recovery=0
 	u.dash = 0
@@ -703,7 +740,9 @@ func _path_hits(start:Vector3,end:Vector3,forward:Vector3,power:float,seen:Packe
 	var friendly:=source==null or source.kind==4
 	for i in range(-1 if source and source.kind!=4 else 0,units.size()):
 		var target:=units[i] if i>=0 else null
-		if target and (target.hp<=0 or (target.kind==4)==friendly):
+		if target and (target.kind==4)==friendly:
+			continue
+		if target and target.hp<=0 and (source or target.fall<=0 or not target.soldier()):
 			continue
 		if not source and campaign.duel and target!=boss:
 			continue
@@ -736,7 +775,7 @@ func _path_hits(start:Vector3,end:Vector3,forward:Vector3,power:float,seen:Packe
 		else:
 			var damage:=power if source else _player_damage(target,power,blade)
 			_damage(target,damage,impulse,source==null,source,lift*(0.65 if target.elite else 1.0),0.55 if blade else Move.DASH_FLIGHT,forward)
-	if not source and hits>before:
+	if not source and (hits>before or (first and not seen.is_empty())):
 		# 整段突进只顿一次，避免每经过一名士兵都打断冲刺。
 		if first:
 			_feedback(true)
@@ -806,12 +845,13 @@ func _attack():
 		_path_hits(player,player,face,power,_cut,null,false)
 		return
 	var old:=hits
+	var hit_body:=false
 	var ordered:Array[Vector2]=[]
 	var limited:=not move_set.hits_all()
 	var limit:=HEAVY_TARGETS if heavy else LIGHT_TARGETS+int(combo==4)
 	for index in (0 if move_set.casts_wave() else units.size()):
 		var u:=units[index]
-		if u.hp <= 0 or u.kind == 4 or (campaign.duel and u != boss):
+		if u.kind==4 or (campaign.duel and u!=boss) or (u.hp<=0 and (u.fall<=0 or not u.soldier())):
 			continue
 		var to := u.pos - player
 		if to.length_squared()>radius*radius or absf(to.y)>3.2:
@@ -821,7 +861,9 @@ func _attack():
 		if not campaign.terrain.clear_line(player,u.pos):
 			continue
 		var distance:=to.length_squared()
-		if u==boss or u.officer!="" or index==lock:
+		if u.hp<=0:
+			distance+=radius*radius+1
+		elif u==boss or u.officer!="" or index==lock:
 			distance-=radius*radius
 		ordered.append(Vector2(distance,index))
 	ordered.sort()
@@ -838,7 +880,7 @@ func _attack():
 		var damage:=_player_damage(u,power)
 		var push:=18.0 if heavy else 8.0
 		if form=="rush":
-			push=54.0 if heavy else 42.0
+			push=86.0 if heavy else 65.0
 			d=(face*1.6+d).normalized()
 		if u.kind==1 and not u.braced and not heavy and not special and u.face.dot(d)<-0.2:
 			damage*=0.24
@@ -859,13 +901,24 @@ func _attack():
 			else:
 				impulse=d*(34 if hero==Move.Weapon.SERPENT else 22)
 		elif last and form=="rush":
-			lift=2.6 if heavy else 1.9
+			lift=5.2 if heavy else 3.65
+			flight_time=1.05 if heavy else 0.84
+		elif last and action=="heavy" and u.soldier():
+			if u.pos.distance_squared_to(player)<1.35*1.35:
+				d=face
+			var profile:Vector3=Move.LAUNCH[combo]
+			lift=profile.y
+			flight_time=profile.z
+			impulse=d*profile.x
+			if combo==2:
+				impulse+=d.cross(Vector3.UP)*7.0
 		if u.elite:
 			lift*=0.65
+		hit_body=hit_body or u.hp<=0
 		_damage(u,damage,impulse,true,null,lift,flight_time,d if special or move_set.aerial() else Vector3.ZERO)
 	if break_gate(power,radius) or ((stage!=3 or last) and campaign.strike(self,power,radius)):
 		_combo()
-	if hits>old:
+	if hits>old or hit_body:
 		_feedback(last and (heavy or special or combo==4),last)
 
 func _start_move(mode: String, branch: int):
@@ -889,7 +942,12 @@ func _start_move(mode: String, branch: int):
 	_dash_objective=false
 	if move_set.aerial():
 		jumping=duration*Move.AIR_LAND[hero]
-	_chain = duration + 0.37 if mode == "light" and form=="" else 0.0
+	var ground:=mode in ["light","heavy"] and form==""
+	if not ground or _chain<=0 or chain_inputs.length()>=4 and mode=="light":
+		chain_inputs=""
+	if ground:
+		chain_inputs+="轻" if mode=="light" else "重"
+	_chain=duration+0.37 if ground and chain_inputs.length()<5 else 0.0
 	_rage_budget = (18 if mode == "light" else 25)*build.rage_gain
 	last_move = move_set.title
 	move_time = 0.69 if mode == "light" else 1.15
@@ -1016,10 +1074,10 @@ func _control(dt: float, move: Vector3, held: Dictionary, tapped: Dictionary):
 				guard_time = 0
 				_begin("guard", 1.0)
 			guard_time += dt
-		elif _buffer_time > 0 and _buffer == "heavy":
-			_start_move("heavy",combo if _chain > 0 else 0)
+		elif (_buffer_time>0 and _buffer=="heavy") or (held.has("heavy") and not (_buffer_time>0 and _buffer=="light")):
+			_start_move("heavy",chain_inputs.length() if _chain>0 else 0)
 		elif held.has("light") or (_buffer_time > 0 and _buffer == "light"):
-			_start_move("light",1 if _chain <= 0 else combo % 4 + 1)
+			_start_move("light",1 if _chain <= 0 else chain_inputs.length() % 4 + 1)
 	if action != "idle" and action != "guard":
 		var before:=progress
 		var goal:=minf(1.0,progress+dt/duration)
@@ -1057,7 +1115,11 @@ func _control(dt: float, move: Vector3, held: Dictionary, tapped: Dictionary):
 	if action == "dodge":
 		desired = face * (23 - 13*progress)
 	elif action in ["heavy","light","counter","musou"]:
-		var thrust := move_set.step * sin(PI*clampf(progress/0.53,0,1))
+		# 近身重击限制跨步距离，避免多段招式越过浮空目标。
+		var drive:=move_set.step
+		if action=="heavy" and form=="" and combo<4:
+			drive=minf(drive,3.65/duration)
+		var thrust := drive * sin(PI*clampf(progress/0.53,0,1))
 		desired = move * (5.9 if action == "light" else 2.5) + face * thrust
 	elif action != "idle":
 		desired *= 0.23
@@ -1345,15 +1407,13 @@ func _advance_unit(i:int,u:Unit,dt:float,contact:Squad=null,intercept:=-2):
 	var prior:=u.pose_phase() if u.technique and (u.wind>0 or u.recovery>0) else 1.0
 	if u!=boss or u.dash<=0:
 		u.recovery = maxf(0,u.recovery-dt)
-	var launched:=u.launch>0
+	u.down=maxf(0,u.down-maxf(0,dt-u.launch))
 	u.launch = maxf(0,u.launch-dt)
 	if u.style==4 and u.wind<=0 and u.recovery<=0:
 		u.style=0
 	if u.fall > 0 or u.stun > 0:
-		# 对浮空时的衰减速度求积分，避免低帧率下长距离击飞越抛越远。
 		var decay:=exp(-6*dt)
-		var displacement:=u.recoil*((1-decay)/6 if launched else dt)
-		u.pos=_travel(u.pos,u.pos+displacement,0.43,u)
+		u.pos=_travel(u.pos,u.pos+u.recoil*((1.0-decay)/6.0),0.43,u)
 		u.recoil*=decay
 		u.fall = maxf(0, u.fall - dt)
 		u.stun = maxf(0, u.stun - dt)
@@ -1547,7 +1607,7 @@ func _contacts(dt:float)->void:
 			continue
 		for index in range(group.first,group.first+group.size):
 			var u:=units[index]
-			if u.hp>0 and u.launch<=0 and u.dash<=0:
+			if u.hp>0 and u.launch<=0 and u.down<=0 and u.dash<=0:
 				_separate(u,index,dt)
 	for u in _active:
 		# Keep a live contact across grid updates unless a much closer threat intervenes.
@@ -2560,6 +2620,7 @@ const FIELDS = ["player", "face", "hp", "rage", "kills", "record", "friends", "r
 
 func snapshot() -> Dictionary:
 	var data := {"units": [], "rng": _rng.state,"campaign":campaign.snapshot(),"build":build.loadout}
+	data.chain_inputs=chain_inputs
 	data.finish_focus=finish_focus
 	data.wounds=wounds
 	data.motion=[run_time,wind_shell,jumping,air_used,form,plunge_height,burst_time]
@@ -2599,6 +2660,7 @@ func restore(data: Dictionary):
 	max_hp += 115 * (int(data.forge == 1) - int(forge == 1))
 	for field in FIELDS:
 		set(field, data[field])
+	chain_inputs=data.get("chain_inputs","轻".repeat(combo) if _chain>0 else "")
 	finish_focus=data.get("finish_focus",focus)
 	wounds=data.get("wounds",clampf(1.0-hp/max_hp,0,1))
 	var motion:Array=data.get("motion",[0,0,0,false,"",0,0])

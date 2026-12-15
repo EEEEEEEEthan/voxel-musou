@@ -34,6 +34,16 @@ func check(ok: bool, title: String):
 func _chains():
 	for hero in Move.LIGHT.size():
 		var b := Battle.new(0,hero,1)
+		for sequence in ["重重重重重","轻重轻重重","重轻重轻重"]:
+			b.action="idle"
+			b._chain=0
+			for i in sequence.length():
+				var cmd:="light" if sequence[i]=="轻" else "heavy"
+				b._control(0.016,Vector3.ZERO,{},{cmd:true})
+				check(b.chain_inputs==sequence.left(i+1) and b.action==cmd,"轻重交替输入")
+				check(b.combo==(i if cmd=="heavy" else i+1),"按连段选招")
+				b._control(b.duration,Vector3.ZERO,{}, {})
+			check(b._chain==0,"终结重击结束连段")
 		var names := {}
 		for n in range(5):
 			b.action = "idle"

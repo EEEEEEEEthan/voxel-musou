@@ -486,7 +486,19 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 					_gather(p+Vector3.UP*(1.62 if kind==3 else 1.0),buildup,index)
 		var phase := t * 11 + index * 7.3
 		u.gait=move_toward(u.gait,1.0 if u.moving and u.wind<=0 and u.recovery<=0 and u.stun<=0 else 0.0,dt*8)
-		if u.hp <= 0:
+		if u.soldier() and (u.launch>0 or u.down>0 or u.hp<=0):
+			var flat:=u.prone()
+			var height:=u.launch_height()
+			var rise:=sin(PI*flat) if u.launch<=0 else 0.0
+			var tilt:=flat*PI*0.5+0.34*sin(PI*u.launch/u.launch_duration)
+			# 绕腰旋转，落地时背部贴地，起身先侧滚再立直。
+			var pivot:=basis.y*0.86
+			basis*=Basis(Vector3.RIGHT,tilt)*Basis(Vector3.FORWARD,0.53*rise)
+			p+=pivot-basis.y*0.86
+			p.y+=height-0.51*flat+0.13*rise
+			if u.hp<=0 and u.fall<0.38:
+				p.y-=1.2*(1-smoothstep(0,0.38,u.fall))
+		elif u.hp <= 0:
 			var f := 1-(u.fall-end_time*0.75)/0.55
 			p += u.recoil * minf(0.2,end_time*0.5)
 			basis = basis * Basis(Vector3.RIGHT, f * 4.1)

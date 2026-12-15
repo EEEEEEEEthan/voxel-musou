@@ -34,6 +34,7 @@ func _ready()->void:
 			check(u.hp==0,"一次轻击完成补刀")
 	for cmd in ["light","heavy"]:
 		var u:=Battle.Unit.new(0,b.player+b.face*2,0)
+		u.hp=200
 		b.units[1]=u
 		b.run_time=1
 		b._start_move(cmd,0)
@@ -42,15 +43,35 @@ func _ready()->void:
 			b._attack()
 		var origin:=u.pos
 		var peak:=0.0
-		for i in 20:
+		while u.launch>0:
 			peak=maxf(peak,u.launch_height())
 			b._advance_unit(1,u,1.0/60)
-		print(cmd," 高度 ",peak," 击退距离 ",origin.distance_to(u.pos))
-		check(origin.distance_to(u.pos)>5,"强击退实际位移")
-		check(peak>1.8 and u.launch_height()<peak and u.stun>0,"腾空后开始下落")
-		for i in 14:
-			b._advance_unit(1,u,1.0/60)
-		check(u.launch_height()==0 and u.stun==0,"落地恢复行动")
+		var distance:=origin.distance_to(u.pos)
+		print(cmd," 高度 ",peak," 击退距离 ",distance)
+		check(distance>(12 if cmd=="heavy" else 9),"冲刺攻击远抛")
+		check(peak>(5.0 if cmd=="heavy" else 3.5),"冲刺攻击高抛")
+		check(u.launch_height()==0 and u.stun>0 and u.prone()==1,"落地平躺")
+		b._advance_unit(1,u,0.6)
+		check(u.prone()>0 and u.prone()<1 and u.stun>0,"起身中无法行动")
+		b._advance_unit(1,u,0.25)
+		check(u.prone()==0 and u.stun==0,"起身后恢复行动")
+	var body:=Battle.Unit.new(0,b.player+b.face*1.5,0)
+	b.units[1]=body
+	body.hp=1
+	b._start_move("light",1)
+	b._attack()
+	var rewards:=Vector3(b.kills,b.hits,b.rage)
+	b._advance_unit(1,body,0.5)
+	check(body.hp==0 and body.fall>2 and body.prone()==1,"阵亡落地后保留")
+	b._start_move("heavy",0)
+	b._attack()
+	check(body.launch>0 and body.recoil.length()>0,"阵亡后可被再次击飞")
+	check(rewards==Vector3(b.kills,b.hits,b.rage),"追打不重复计奖")
+	b._advance_unit(1,body,body.launch)
+	check(body.prone()==1 and is_equal_approx(body.fall,body.LINGER),"重新落地后开始计时")
+	b._advance_unit(1,body,body.LINGER+0.1)
+	b._attack()
+	check(body.fall==0 and body.launch==0,"消失后无法追打")
 	var shield:=Battle.Unit.new(1,b.player+b.face*2,0)
 	shield.face=-b.face
 	shield.braced=true
@@ -61,6 +82,7 @@ func _ready()->void:
 		b._next_beat=beat
 		b._attack()
 	check(shield.hp>full*0.9 and shield.launch==0 and shield.recoil.is_zero_approx(),"正面盾墙抵挡无双各段")
+	_heavy_chain()
 	_bursts()
 	_guards(b)
 	_techniques(b)
@@ -69,6 +91,24 @@ func _ready()->void:
 	print("破风、击退和亲卫测试，失败 ",failures)
 	await get_tree().process_frame
 	get_tree().current_scene.quit_game(1 if failures else 0)
+
+func _heavy_chain()->void:
+	for hero in 4:
+		var b:=Battle.new(0,hero,1)
+		b.player=b.campaign.terrain.at(0,9)
+		b.face=Vector3.FORWARD
+		for unit in b.units:
+			unit.hp=0
+		var foe:=Battle.Unit.new(0,b.player+b.face*2,10)
+		b.units[1]=foe
+		for step in 5:
+			b._control(1.0/60,Vector3.ZERO,{"heavy":true},{})
+			check(b.combo==step and b.action=="heavy","按住重击连续出招")
+			while b.action=="heavy":
+				b._advance_unit(1,foe,1.0/60)
+				b._control(1.0/60,Vector3.ZERO,{"heavy":true},{})
+			check(foe.launch_peak==Battle.Move.LAUNCH[step].y and foe.launch>0,"武将 %d 第 %d 段重击追打击飞"%[hero,step+1])
+		check(b.kills==1,"五段重击只记一次击杀")
 
 func _guards(b:Battle)->void:
 	var guard:=b.units[b.escort.first+1]
