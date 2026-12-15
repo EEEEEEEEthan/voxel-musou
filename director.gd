@@ -192,6 +192,10 @@ func _burst(b:Battle,dt:float,normal:Vector3,look:Vector3)->void:
 	var axis:=Vector3.BACK.rotated(Vector3.UP,lerp_angle(angle,goal_angle,reveal))
 	var focus:=b.player+Vector3.UP*lerpf(1.91,0.72,reveal)
 	var radius:=Battle.Move.new(b.hero,"musou",0).radius+b.build.radius("musou")+(2.0 if b.level>=3 else 0.0)
+	if b.hero==Battle.Move.Weapon.SILVER:
+		# 沿枪路向前取景，避免把整段突进长度当作镜头半径。
+		focus+=front*minf(4.0,radius*0.2)*reveal
+		radius=Battle.Move.DASH_WIDTH*2.8
 	var reach:=lerpf(1.90-0.22*smoothstep(0,b.FREEZE,t),radius*0.89,reveal)
 	var shot:=focus+axis*reach+Vector3.UP*lerpf(-0.09,radius*1.48,reveal)
 	fov=lerpf(lerpf(38,72,reveal),fov,back)

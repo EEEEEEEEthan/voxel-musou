@@ -49,7 +49,16 @@ func _ready()->void:
 					for side in 2:
 						var hand:Vector3=actor._cuffs[side].transform*Vector3(0,-0.382,0)
 						var target:Vector3=actor._weapons[side].position if kind==0 else actor._weapons[0].transform*Vector3(0,(side*2-1)*0.375,0)
-						assert(hand.distance_to(target)<0.0001,"手部脱离挂点")
+						if kind==2 and action=="musou" and i in range(8,20):
+							var shaft:Vector3=actor._weapons[0].transform.affine_inverse()*hand
+							if side==1:
+								assert(Vector2(shaft.x,shaft.z).length()<0.001 and shaft.y>0.37 and shaft.y<1.2,"右手始终握住矛杆")
+							elif i in range(13,18):
+								assert(hand.distance_to(target)>0.8,"落地后左手松开")
+								var tip:Vector3=actor._body.transform*actor._weapons[0].transform*(Vector3.UP*actor.LENGTH[kind])
+								assert(absf(tip.y-0.03*actor._size)<0.001,"怒吼时矛尖钉住地面")
+						else:
+							assert(hand.distance_to(target)<0.0001,"手部脱离挂点")
 						assert(actor._boots[side].transform.is_finite())
 				assert(actor._body.transform.is_equal_approx(rest),"收招未归位：%d %s %d"%[kind,action,combo])
 				assert(not actor._ghost.visible and actor._trail.get_surface_count()==0)

@@ -95,6 +95,36 @@ func _ready()->void:
 		b.units[i].wind=0
 	renderer.draw_army(1,0.016,camera)
 	check(renderer._gold.visible_instance_count==0,"出招后聚气光消失")
+	_officer_skills(b,origin)
 	print("重击与破防测试，失败 ",failures)
 	await get_tree().process_frame
 	get_tree().current_scene.quit_game(1 if failures else 0)
+
+func _officer_skills(b:Battle,origin:Vector3)->void:
+	for skill in ["wave","dive","dash"]:
+		var foe:=Battle.Unit.new(0,origin+Vector3.FORWARD*(4 if skill=="dive" else 8),0)
+		b.units[1]=foe
+		foe.officer="将领"
+		foe.gear=Battle.Move.Weapon.MOON if skill=="wave" else Battle.Move.Weapon.SILVER
+		foe.sequence=14 if skill=="dash" else 12
+		b.player=origin
+		b.invincible=0
+		b.action="guard"
+		b.guard_time=0.01
+		var health:=b.hp
+		b._windup(foe,1,origin)
+		b._advance_unit(1,foe,foe.telegraph)
+		if skill!="dive":
+			check(b.action=="guard","远处出招时不能提前命中")
+		if skill=="wave":
+			check(b.crescents.size()==1,"敌将劈出剑气")
+			foe.technique=null
+			b._advance_crescents(0.4)
+			check(b.action=="hit","剑气离手后仍按重击破防")
+		elif skill=="dive":
+			check(foe.pos.z<origin.z and b.action=="hit","银枪空中重击落在目标面前并破防")
+		else:
+			var before:=foe.pos
+			b._advance_unit(1,foe,foe.technique.duration*0.36)
+			check(before.distance_to(foe.pos)>8 and b.action=="hit","敌将沿银枪无双路径突进破防")
+		check(b.duration==Battle.STAGGER_TIME and b.hp==health and b.parries==0,"格挡免伤但失衡，不能弹反")

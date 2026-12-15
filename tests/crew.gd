@@ -80,4 +80,4 @@ func _personal_marks(b:Battle)->void:
 	check(wear.y>0 and b.hero_stains()==wear and b.units[b.ENEMIES+3].takedowns==1,"回血和续战保留血渍")
 	for hero in 4:
 		var move:=Battle.Move.new(hero,"musou",0)
-		check(is_equal_approx(move.radius,[9.8,11.5,10.6,11.0][hero]),"无双半径")
+		check(is_equal_approx(move.radius,[9.8,11.5,10.6,20.0][hero]),"无双基础范围或突进距离")

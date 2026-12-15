@@ -93,6 +93,7 @@ class Frame:
 	var air:=0.0
 	var knee:=0.0
 	var fall:=0.0
+	var plant:=0.0
 	var right:Transform3D
 	var left:Transform3D
 var _kind:int
@@ -318,9 +319,6 @@ func _sample(t:float,run:float,action:String,p:float,slot:int)->Frame:
 			var hero_id:=3 if _kind==ZHAO else _kind
 			var envelope:=smoothstep(0,0.12,p)*(1-smoothstep(0.84,1,p))
 			weight=envelope
-			var stroke:=0.0
-			for impact:float in CombatMove.BURST_BEATS[hero_id]:
-				stroke+=smoothstep(impact-0.085,impact+0.055,p)
 			f.air=CombatMove.burst_height(hero_id,p)
 			center=Vector3(0,0.892+0.017*breath-0.048*cos(beat*2)*pace+f.air-0.16*envelope,-0.22*envelope)
 			f.wide=0.28*envelope
@@ -330,37 +328,44 @@ func _sample(t:float,run:float,action:String,p:float,slot:int)->Frame:
 			reach=envelope
 			match _kind:
 				LIU:
-					turn=TAU*smoothstep(0.2,0.81,p)
-					yaw=lerpf(yaw,-0.6+0.5*sin(stroke*PI),envelope)
-					bank=lerpf(bank,-0.28*sin(stroke*PI),envelope)
-					lean=lerpf(lean,-0.22,envelope)
-					angles=Vector2(135*cos(stroke*PI),25*sin(stroke*PI)+12)
-					left=left.lerp(Vector2(-135*cos(stroke*PI+0.35),-20*sin(stroke*PI)+18),envelope)
+					var cut_l:=smoothstep(0.16,0.34,p)
+					var cut_r:=smoothstep(0.38,0.56,p)
+					var close:=smoothstep(0.65,0.84,p)
+					var twist:=cut_l-cut_r
+					yaw=lerpf(yaw,0.68-1.42*twist-0.68*close,envelope)
+					bank=lerpf(bank,0.32*twist-0.16*sin(PI*cut_r),envelope)
+					lean=lerpf(lean,-0.18-0.32*sin(PI*close),envelope)
+					angles=Vector2(108-144*cut_r+138*smoothstep(0.55,0.65,p)-155*close,55-76*cut_r+46*close)
+					left=left.lerp(Vector2(-103+139*cut_l-136*cut_r+160*close,58-80*cut_l+70*cut_r-68*close),envelope)
+					center.x=0.32*twist-0.16*envelope
 				GUAN:
-					var sweep:=smoothstep(0.27,0.47,p)
-					var cleave:=smoothstep(0.63,0.8,p)
-					turn=TAU*sweep
-					yaw=lerpf(yaw,-0.85+1.6*cleave,envelope)
-					lean=lerpf(lean,lerpf(-0.27,0.48,cleave),envelope)
-					bank=lerpf(bank,-0.24,envelope)
-					angles=Vector2(-135+450*sweep-350*cleave,12+62*sin(PI*smoothstep(0.47,0.74,p))-35*cleave)
+					var sweep:=smoothstep(0.26,0.50,p)
+					var cleave:=smoothstep(0.62,0.86,p)
+					yaw=lerpf(yaw,-0.94+1.88*(sweep-cleave),envelope)
+					lean=lerpf(lean,-0.21-0.34*sin(PI*cleave),envelope)
+					bank=lerpf(bank,-0.23+0.46*sweep,envelope)
+					angles=Vector2(102-204*(sweep-cleave),21-32*sweep+56*sin(PI*cleave))
 				ZHANG:
-					var crash:=smoothstep(0.53,0.68,p)
-					yaw=lerpf(yaw,-0.65+1.0*crash,envelope)
-					lean=lerpf(lean,lerpf(-0.55,0.63,crash),envelope)
-					bank=lerpf(bank,0.12,envelope)
-					angles=Vector2(25+25*crash,78-104*crash)
+					var sweep:=smoothstep(0.18,0.41,p)
+					var crash:=smoothstep(0.51,0.64,p)
+					var roar:=smoothstep(0.64,0.73,p)*(1-smoothstep(0.86,0.98,p))
+					f.plant=smoothstep(0.39,0.60,p)*(1-smoothstep(0.86,0.99,p))
+					yaw=lerpf(yaw,-0.78+1.46*sweep-0.84*crash,envelope)
+					lean=lerpf(lean,-0.23-0.34*crash+0.84*roar,envelope)
+					bank=lerpf(bank,0.13,envelope)
+					angles=Vector2(100-193*sweep,13-33*sweep)
 					f.wide=0.45*envelope
-					center.y-=0.20*sin(PI*smoothstep(0.60,0.86,p))
+					f.knee*=1-crash
+					center.y-=0.21*crash*envelope-0.29*roar
 				ZHAO:
-					var rise:=smoothstep(0.18,0.34,p)
-					var dive:=smoothstep(0.68,0.80,p)
-					turn=-TAU*smoothstep(0.32,0.65,p)
-					yaw=lerpf(yaw,-0.4+0.8*dive,envelope)
-					lean=lerpf(lean,-0.32+0.85*dive,envelope)
-					bank=lerpf(bank,-0.24,envelope)
-					angles=Vector2(75-75*rise+30*sin(PI*stroke),-24+100*rise-115*dive)
-					f.knee=0.7*envelope
+					var drive:=smoothstep(0.16,0.28,p)*(1-smoothstep(CombatMove.DASH_END,0.86,p))
+					yaw=lerpf(yaw,-0.62+0.62*drive,envelope)
+					lean=lerpf(lean,0.18-0.94*drive,envelope)
+					bank=lerpf(bank,-0.17,envelope)
+					angles=Vector2(95*(1-drive),37-35*drive)
+					center.z-=0.46*drive
+					f.step+=0.34*drive
+					f.knee+=0.22*drive
 		if heavy and form=="" and _kind!=ENEMY:
 			match slot:
 				4: # 沉肩进身
@@ -387,12 +392,44 @@ func _sample(t:float,run:float,action:String,p:float,slot:int)->Frame:
 			if not heavy:
 				turn+=TAU*smoothstep(0.08,0.73,p)
 		elif form=="air":
-			f.knee+=0.31*weight
-			lean-=(0.42 if heavy else 0.19)*weight
 			if heavy:
-				angles.y=lerpf(79,-25,u)
-				center.y-=0.14*accent
+				var hero_id:=3 if _kind==ZHAO else _kind
+				var landing:float=CombatMove.AIR_LAND[hero_id]
+				weight=smoothstep(0,0.13,p)*(1-smoothstep(landing+0.05,1,p))
+				var fall:=smoothstep(landing-0.21,landing,p)
+				f.air=0
+				f.knee=0.52*weight*(1-fall)
+				f.step=0.47*weight
+				f.wide=0.31*weight
+				center=Vector3(0,0.892+breath*0.017-0.048*cos(beat*2)*pace-0.22*fall*weight,-0.21*weight)
+				reach=weight
+				match _kind:
+					LIU:
+						turn=-2*TAU*smoothstep(0,landing,p)
+						yaw=lerpf(yaw,0.0,weight)
+						lean=lerpf(lean,-0.08-0.39*fall,weight)
+						bank=lerpf(bank,0.21*cos(turn),weight)
+						angles=Vector2(93-58*fall,9-25*fall)
+						left=left.lerp(Vector2(-93+58*fall,-8+20*fall),weight)
+					GUAN:
+						var cuts:=smoothstep(0.13,0.33,p)-smoothstep(0.39,0.59,p)
+						yaw=lerpf(yaw,-0.82+1.64*cuts,weight)
+						lean=lerpf(lean,-0.49,weight)
+						bank=lerpf(bank,-0.27+0.54*cuts,weight)
+						angles=Vector2(98-196*cuts,57-86*sin(PI*cuts))
+					ZHANG:
+						yaw=lerpf(yaw,-0.37+0.55*fall,weight)
+						lean=lerpf(lean,0.42-1.18*fall,weight)
+						bank=lerpf(bank,0.08,weight)
+						angles=Vector2(24-16*fall,82-111*fall)
+					ZHAO:
+						var scoop:=smoothstep(0.50,0.72,p)
+						yaw=lerpf(yaw,0.0,weight)
+						lean=lerpf(lean,-0.76+1.1*scoop,weight)
+						angles=Vector2(0,-30+98*scoop)
 			else:
+				f.knee+=0.31*weight
+				lean-=0.19*weight
 				turn-=TAU*smoothstep(0.02,0.81,p)
 		right=right.lerp(angles,weight)
 		lag=weight*clampf(deg_to_rad(score[YAW].z-score[YAW].x)*0.32,-0.8,0.8)*sin(PI*smoothstep(start,0.87,p))
@@ -447,6 +484,16 @@ func _sample(t:float,run:float,action:String,p:float,slot:int)->Frame:
 			# 倒地时冠羽向后铺平，不能让垂下的羽尾成为抬高整个人的支点。
 			f.silk=Vector3(lerpf(ripple-0.17*wind,-1.55,f.fall),-lag*0.78-0.21*f.stride,0.074*breath)
 	f.right=_prop(1,right,f,yaw+turn,reach,block)
+	if f.plant>0:
+		# 矛尖在落地后钉住，身体后仰时右手沿矛杆滑动，左手松开。
+		var tip:=Vector3(0.95,0.03+f.air+0.74*(1-smoothstep(0.55,0.64,p)),-0.74)
+		var prop:=f.body*f.right
+		var upright:=Basis(Vector3.RIGHT,PI)
+		var axis:=prop.basis.orthonormalized().slerp(upright,f.plant)
+		var grip:=prop.origin.lerp((tip+Vector3.UP*LENGTH[ZHANG])*_size,f.plant)
+		grip.y=maxf(grip.y,maxf(-axis.y.y*LENGTH[ZHANG]*_size+0.02,axis.y.y*1.607*_size+0.02))
+		f.right=f.body.affine_inverse()*Transform3D(axis.scaled(Vector3.ONE*_size),grip)
+		f.head.x+=0.58*smoothstep(0.64,0.73,p)*f.plant
 	if _kind==LIU:
 		f.left=_prop(-1,left,f,yaw+turn,reach,block)
 	return f
@@ -563,7 +610,13 @@ func _apply(f:Frame)->void:
 			_weapons[i].transform=prop
 			_arm(i,prop.origin)
 		else:
-			_arm(i,f.right.origin+side*0.375*f.right.basis.y)
+			var hand:=f.right.origin+side*0.375*f.right.basis.y
+			if f.plant>0:
+				if i==0:
+					hand=hand.lerp(Vector3(-1.17,0.52,0.24),f.plant)
+				else:
+					hand+=f.right.basis.y*(0.73*f.plant)
+			_arm(i,hand)
 	if _kind!=LIU:
 		_weapons[0].transform=f.right
 func _band(path:Array[Transform3D],length:float,width:float,outer:Color,inner:Color)->void:
@@ -604,7 +657,7 @@ func pose(t:float,run:float,action:String,progress:float,combo:int)->void:
 		return
 	# 按动画进度回采，命中停顿和低帧率不依赖上一帧缓存。
 	var start:=0.091 if special or action=="parry" else 0.21
-	var stop:=0.936 if special or _strike_count(slot)>1 or absf(SCORES[_kind][slot][STEP].z)>0 else 0.76
+	var stop:=0.936 if special or form=="air" or _strike_count(slot)>1 or absf(SCORES[_kind][slot][STEP].z)>0 else 0.76
 	if p<=start or p>=stop:
 		return
 	var strength:=smoothstep(start,start+0.13,p)*(1.0-smoothstep(stop-0.18,stop,p))

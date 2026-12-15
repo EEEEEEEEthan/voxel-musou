@@ -59,9 +59,23 @@ const LAUNCH:=[Vector3(7,1.65,0.58),Vector3(6,3.25,0.82),Vector3(9,1.35,0.54),
 const SPRINT_LIGHT:=["逐风双剪","飞骑横断","奔雷突","流星赶月"]
 const SPRINT_HEAVY:=["破阵并莲","踏浪断江","猛虎撞阵","长虹贯日"]
 const AIR_LIGHT:=["凌空燕返","云中月","飞雷扫","穿云"]
-const AIR_HEAVY:=["双星坠","天门落","撼山","银龙坠"]
-const BURST_BEATS:=[[0.26,0.44,0.62,0.80],[0.38,0.74],[0.64],[0.26,0.50,0.78]]
-const BURST_DURATION:=[1.80,1.95,1.85,2.10]
+const AIR_HEAVY:=["旋燕连舞","双月斩","撼山","银龙挑"]
+const AIR_BEATS:=[[0.19,0.44,0.74],[0.23,0.49],[0.62],[0.57]]
+const AIR_LIFT:=[2.1,2.25,3.1,2.7]
+const BURST_LIFT:=[2.2,2.8,4.2,5.6]
+const AIR_LAND:=[0.74,0.81,0.62,0.57]
+const BURST_BEATS:=[[0.26,0.48,0.76],[0.38,0.74],[0.30,0.64],[0.26]]
+const MOON_SPAN:=2.5 # 前方 143 度
+const WAVE_RANGE:=13.0
+const WAVE_WIDTH:=2.25
+const WAVE_SPEED:=23.0
+const DASH_END:=0.66
+const BURST_CORE:=3.6
+const THRUST_CORE:=2.6
+const DASH_WIDTH:=4.5 # 突进路径的半宽
+const DASH_PUSH:=108.0
+const DASH_FLIGHT:=0.88
+const BURST_DURATION:=[1.80,1.95,1.85,1.55]
 var weapon:int
 var mode:String
 var combo:int
@@ -109,10 +123,10 @@ func _init(hero: int, action: String, branch: int, form:=""):
 			duration = 0.46
 		"musou":
 			title = BURST[hero]
-			power = [420,478,508,447][hero]
-			radius = [9.8,11.5,10.6,11.0][hero]
-			spread = -1
-			step=[3,0.8,0,2][hero]
+			power = [420,478,508,610][hero]
+			radius = [9.8,11.5,10.6,20.0][hero]
+			spread = [0.38,cos(MOON_SPAN/2),-1.0,0.87][hero]
+			step=0
 			beats=BURST_BEATS[hero].size()
 			duration = 0.88
 	# 延长动作时保留每招的进身距离。
@@ -131,13 +145,24 @@ func _init(hero: int, action: String, branch: int, form:=""):
 		beats=1
 	elif form=="air":
 		title=AIR_HEAVY[hero] if heavy else AIR_LIGHT[hero]
-		duration=0.71 if heavy else 0.48
-		step=6 if heavy else 3
-		spread=-1 if heavy else -0.4
+		duration=[0.98,0.95,0.90,0.78][hero] if heavy else 0.48
+		step=0 if heavy else 3
+		spread=[-1.0,0.88,-1.0,0.25][hero] if heavy else -0.4
 		power*=1.17
-		beats=1
+		beats=AIR_BEATS[hero].size() if heavy else 1
 
-func reach()->float:
+func hits_all()->bool:
+	return mode=="musou" or (aerial() and weapon in [Weapon.PAIR,Weapon.SERPENT])
+
+func reach(beat:=-1)->float:
+	# 旋转时按剑身范围结算，落地震波另算，不受地面近战距离上限限制。
+	if aerial() and (beat<0 or beat==beats-1):
+		if weapon==Weapon.PAIR:
+			return 6.0
+		if weapon==Weapon.SERPENT:
+			return 6.5
+	if casts_wave():
+		return WAVE_RANGE
 	if mode=="musou":
 		return radius
 	return minf(radius,5.2 if mode in ["heavy","counter"] else 3.85)
@@ -145,30 +170,82 @@ func reach()->float:
 func beat_time(i: int) -> float:
 	if mode=="musou":
 		return BURST_BEATS[weapon][i]
+	if aerial():
+		return AIR_BEATS[weapon][i]
 	return 0.4+i*(0.16 if beats==3 else 0.27)
+
+func aerial()->bool:
+	return variant=="air" and mode=="heavy"
+
+func casts_wave()->bool:
+	return weapon==Weapon.MOON and aerial()
+
+func charges()->bool:
+	return weapon==Weapon.SILVER and mode=="musou"
+
+func air_height(p:float,initial:float)->float:
+	var land:float=AIR_LAND[weapon]
+	var rise:=smoothstep(0,0.14,p)
+	var peak:=maxf(initial,2.65)
+	match weapon:
+		Weapon.PAIR:return lerpf(initial,peak,rise)*(1-smoothstep(0.18,land,p)*0.35)*(1-smoothstep(0.54,land,p))
+		Weapon.MOON:return lerpf(initial,peak,rise)*(1-smoothstep(0.37,land,p))
+		Weapon.SERPENT:return lerpf(initial,peak+0.35,rise)*(1-smoothstep(0.43,land,p))
+		_:return lerpf(initial,peak,rise)*(1-smoothstep(0.18,land,p))
+
+# 按动作进度积分，低帧率和命中停顿都不会改变总位移。
+func travel_at(p:float,bonus:=0.0)->float:
+	if charges():
+		return (radius+bonus)*smoothstep(beat_time(0),DASH_END,p)
+	if aerial():
+		match weapon:
+			Weapon.PAIR:return 5.4*smoothstep(0,AIR_LAND[weapon],p)
+			Weapon.SILVER:return 5.9*smoothstep(0.18,AIR_LAND[weapon],p)
+	return 0
+
+func covers(delta:Vector3,forward:Vector3,beat:int)->bool:
+	var flat:=delta.slide(Vector3.UP)
+	var along:=flat.dot(forward)
+	# 扇面和近身圆是同一击，交叠处只算一次。剑气和突进由路径判定。
+	if mode=="musou":
+		if flat.length_squared()<=BURST_CORE*BURST_CORE:
+			return true
+		if weapon==Weapon.PAIR:
+			# 两侧先后向中线合拢，收势双剑同时剪出。
+			var side:=flat.dot(forward.cross(Vector3.UP))
+			if beat<2 and side*(1 if beat==0 else -1)>1.8:
+				return false
+		elif weapon==Weapon.SERPENT and beat==0:
+			return along>=0
+		return along>=spread*flat.length()
+	if aerial():
+		return spread<=-1 or flat.length_squared()<=THRUST_CORE*THRUST_CORE or along>=spread*flat.length()
+	return delta.length_squared()<=2.6 or along>=spread*flat.length()
+
 static func burst_height(hero:int,p:float)->float:
 	match hero:
-		0:return 0.65*sin(PI*smoothstep(0.16,0.8,p))
-		1:return 0.18*sin(PI*smoothstep(0.2,0.74,p))
-		2:return 3.8*sin(PI*smoothstep(0.14,0.64,p))
-		3:
-			var t:=clampf((p-0.26)/(0.78-0.26),0,1)
-			return 4.6*4*t*(1-t)
+		Weapon.PAIR:return 0.45*sin(PI*smoothstep(0.16,0.76,p))
+		Weapon.MOON:return 0.18*sin(PI*smoothstep(0.2,0.74,p))
+		Weapon.SERPENT:return 1.9*sin(PI*smoothstep(0.32,0.64,p))
 	return 0.0
+
 func burst_effect(beat:int)->String:
-	return ["musou_pair","musou_moon","musou_thunder","musou_rise" if beat<beats-1 else "musou_fall"][weapon]
+	match weapon:
+		Weapon.PAIR:return ["musou_left","musou_right","musou_cross"][beat]
+		Weapon.MOON:return "musou_moon"
+		Weapon.SERPENT:return "musou_gather" if beat==0 else "musou_thunder"
+	return "musou_dash"
+
 func burst_impulse(beat:int,direction:Vector3,forward:Vector3)->Vector3:
 	var last:=beat==beats-1
 	match weapon:
-		0:return direction*(34.0 if last else -8.0)+direction.cross(Vector3.UP)*(0.0 if last else 12.0)
-		1:return direction*(48.0 if last else 4.0)+direction.cross(Vector3.UP)*(12.0 if last else 16.0)
-		2:return direction*68.0
-		3:return (direction*0.6+forward).normalized()*(42.0 if last else 1.0)
+		Weapon.PAIR:
+			if last:return (direction+forward).normalized()*39 if direction.dot(forward)>0 else direction*39
+			return -(direction-forward*direction.dot(forward))*22
+		Weapon.MOON:return direction*(48.0 if last else 2.0)
+		Weapon.SERPENT:return direction*(68.0 if last else -3.0)
+		Weapon.SILVER:return forward*DASH_PUSH
 	return Vector3.ZERO
+
 func burst_lift(beat:int)->float:
-	match weapon:
-		0:return 2.2 if beat==beats-1 else 0.0
-		1:return 2.8 if beat==beats-1 else 0.0
-		2:return 4.2
-		3:return 4.6 if beat==0 else 0.0
-	return 0.0
+	return BURST_LIFT[weapon] if beat==beats-1 else 0.0
