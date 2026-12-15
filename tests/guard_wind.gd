@@ -64,6 +64,8 @@ func _ready()->void:
 	_bursts()
 	_guards(b)
 	_techniques(b)
+	_dense_landings(b)
+	_dash_path(b)
 	print("破风、击退和亲卫测试，失败 ",failures)
 	await get_tree().process_frame
 	get_tree().current_scene.quit_game(1 if failures else 0)
@@ -172,7 +174,7 @@ func _bursts()->void:
 		b._control(b.duration,Vector3.ZERO,{},{})
 		check(b._next_beat==beats,"低帧率跨越打点不丢失多段结算")
 	check(peaks[3]>peaks[0] and peaks[2]>peaks[1],"突进与震地具备更高浮空")
-	check(pushes[2]>pushes[0] and pushes[2]>pushes[3],"震地有最强向外冲击")
+	check(pushes[3]>pushes[2] and pushes[2]>pushes[0],"银枪突进抛得最远，蛇矛震地强于双剑")
 
 func _techniques(b:Battle)->void:
 	var origin:Vector3=b.campaign.terrain.at(0,9)
@@ -237,6 +239,8 @@ func _techniques(b:Battle)->void:
 		shield.hp=0
 		var side:=Battle.Unit.new(3,origin+Vector3.RIGHT*4+b.face*3,0)
 		b.units[4]=side
+		var distant:=Battle.Unit.new(3,origin-b.face*5,0)
+		b.units[5]=distant
 		sounds.clear()
 		b._start_move("musou",0)
 		b._control(b.duration*0.5,Vector3.ZERO,{},{})
@@ -250,13 +254,81 @@ func _techniques(b:Battle)->void:
 			side=b.units[4]
 		b._control(b.duration*0.5,Vector3.ZERO,{},{})
 		check(foe.hp<full and foe.launch>0,"无双打到前方目标 %d"%hero)
+		check(rear.hp<full and rear.launch>0 and rear.recoil.length()>0,"近身圆覆盖背后敌人 %d"%hero)
 		if hero!=2:
-			check(rear.hp==full and rear.launch==0,"定向无双不误伤背后近敌 %d"%hero)
+			check(b.units[5].hp==full and b.units[5].launch==0,"近身圆外仍按朝向命中 %d"%hero)
 		match hero:
 			0:check(side.hp<full and side.launch>0,"双剑交错剪开两翼")
 			1:check(side.hp<full and side.launch>0,"关刀横扫前方宽扇面")
 			2:check(sounds.count("roar")==1 and rear.launch>0,"扎矛时怒吼并击飞背后敌人")
 			3:
-				check(foe.hp>0 and side.hp==full,"枪路上只命中一次，不波及侧方")
+				check(foe.hp>0 and side.launch>0,"枪路上只命中一次，击飞两侧敌人")
 				check(is_equal_approx((b.player-origin).dot(b.face),b.move_set.radius),"突进走完整条路径")
 		side.hp=0
+		b.units[5].hp=0
+
+func _dense_landings(b:Battle)->void:
+	var origin:Vector3=b.campaign.terrain.at(0,9)
+	for hero in [0,2]:
+		for unit in b.units:
+			unit.hp=0
+		b.hero=hero
+		b.action="idle"
+		b.player=origin
+		b.face=Vector3.FORWARD
+		b.jumping=b.JUMP_TIME/2
+		b._start_move("heavy",0)
+		var move:=b.move_set
+		var center:=origin+b.face*move.travel_at(1)
+		# 三圈士兵围住落点，外圈前端只能被落地震波扫到。
+		for i in 36:
+			var offset:=Vector3.RIGHT.rotated(Vector3.UP,TAU*(i%12)/12)*(1.5+1.3*floori(i/12.0))
+			b.units[i]=Battle.Unit.new(3,center+offset,0)
+		b.units[36]=Battle.Unit.new(3,center+b.face*(move.reach()+0.4),0)
+		b.units[37]=Battle.Unit.new(4,center+Vector3.RIGHT,0)
+		var previous:=b.hits
+		for beat in move.beats:
+			b._control((move.beat_time(beat)+0.001-b.progress)*b.duration,Vector3.ZERO,{},{})
+			var launched:=0
+			for i in 36:
+				if b.units[i].launch>0:
+					launched+=1
+			print(move.title," 第 ",beat+1," 段命中 ",b.hits-previous," 人，击飞 ",launched," 人")
+			if beat<move.beats-1:
+				check(b.hits-previous>b.HEAVY_TARGETS and launched==0,"双剑旋转按当前范围伤害，落地前不击飞")
+			else:
+				check(launched==36 and b.hits-previous==36,"落地重新判定整圈目标，不受地面重击人数限制")
+			previous=b.hits
+		check(b.units[36].hp==Battle.VITALITY[3] and b.units[37].hp==Battle.VITALITY[4],"震波不伤圈外目标与友军")
+
+func _dash_path(b:Battle)->void:
+	for unit in b.units:
+		unit.hp=0
+	b.hero=3
+	b.player=b.campaign.terrain.at(0,9)
+	b.face=Vector3.FORWARD
+	var origin:=b.player
+	var edge:=Battle.Move.DASH_WIDTH
+	for i in 3:
+		var x:float=[0,edge-0.2,edge+0.2][i]
+		b.units[i]=Battle.Unit.new(0,origin+b.face*17+Vector3.RIGHT*x,0)
+	var start:=b.units[0].pos
+	b._start_move("musou",0)
+	var before:=b.hits
+	b._control(b.duration,Vector3.ZERO,{},{})
+	check((b.player-origin).dot(b.face)>18 and b.hits-before==2,"低帧率下突进完整覆盖远端与路径两侧")
+	check(b.units[1].recoil.x>0 and b.units[2].hp==Battle.VITALITY[0],"外侧向两翼抛飞，宽度以外不命中")
+	var slow:=Battle.Unit.new(0,start,0)
+	slow.restore(b.units[0].snapshot())
+	for tick in 9:
+		b._advance_unit(0,slow,0.1)
+	var peak:=0.0
+	for tick in 120:
+		if b.units[0].launch<=0:
+			break
+		b._advance_unit(0,b.units[0],1.0/120)
+		peak=maxf(peak,b.units[0].launch_height())
+	var distance:=start.distance_to(b.units[0].pos)
+	print("银枪突进击飞距离 ",distance," 米，浮空高度 ",peak," 米")
+	check(distance>16 and peak>5,"枪路中央敌人被远远挑飞")
+	check(slow.pos.distance_to(b.units[0].pos)<0.1,"低帧率的击飞落点保持一致")

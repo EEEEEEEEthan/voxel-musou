@@ -692,10 +692,12 @@ func _advance_crescents(dt:float,begin:=0)->void:
 			effect.emit("spark",wave.pos,wave.face,3)
 			crescents.remove_at(i)
 
-# 突进与剑气都扫过两帧之间的线段。突进的碰撞范围只延伸到身前，盾墙能挡住位移。
+# 突进与剑气都扫过两帧之间的线段。沿实际位移扫过圆形范围，盾墙仍能挡住突进。
 func _path_hits(start:Vector3,end:Vector3,forward:Vector3,power:float,seen:PackedInt32Array,source:Unit,blade:bool)->void:
 	var width:=Move.WAVE_WIDTH if blade else Move.DASH_WIDTH
-	var length:=maxf(0,(end-start).dot(forward))
+	var path:=(end-start).slide(Vector3.UP)
+	var length:=path.length()
+	var axis:=path/length if length>0.0001 else forward
 	var before:=hits
 	var first:=seen.is_empty()
 	var friendly:=source==null or source.kind==4
@@ -707,28 +709,33 @@ func _path_hits(start:Vector3,end:Vector3,forward:Vector3,power:float,seen:Packe
 			continue
 		var at:=target.pos if target else player
 		var delta:=at-start
-		var along:=delta.dot(forward)
-		if along<0 or along>length+(0.5 if blade else 2.35) or i in seen:
+		var along:=delta.dot(axis)
+		if along<(0.0 if blade else -width) or along>length+(0.5 if blade else width) or i in seen:
 			continue
 		var contact:=start.lerp(end,clampf(along/maxf(0.001,length),0,1))
-		if absf((at-contact).dot(forward.cross(Vector3.UP)))>width:
-			continue
+		var offset:=(at-contact).slide(Vector3.UP)
 		if blade:
+			if absf(offset.dot(forward.cross(Vector3.UP)))>width:
+				continue
 			var feet:=at.y+(target.launch_height()+target.leap() if target else air_height)
 			if contact.y<feet-1.25 or contact.y>feet+3.15:
 				continue
-		elif absf(at.y-contact.y)>3.2:
+		elif offset.length_squared()>width*width or absf(at.y-contact.y)>3.2:
 			continue
 		if not campaign.terrain.clear_line(contact,at):
 			continue
 		seen.append(i)
 		var lift:float=Move.AIR_LIFT[Move.Weapon.MOON] if blade else Move.BURST_LIFT[Move.Weapon.SILVER]
-		var impulse:=forward*(20 if blade else 52)
+		var impulse:=forward*20
+		if not blade:
+			# 枪路中心向前抛，越靠外侧越向两翼掀开。
+			var lateral:=offset.slide(forward)/width
+			impulse=(forward+lateral).normalized()*Move.DASH_PUSH
 		if not target:
 			_incoming(source,power,false,true)
 		else:
 			var damage:=power if source else _player_damage(target,power,blade)
-			_damage(target,damage,impulse,source==null,source,lift*(0.65 if target.elite else 1.0),0.55,forward)
+			_damage(target,damage,impulse,source==null,source,lift*(0.65 if target.elite else 1.0),0.55 if blade else Move.DASH_FLIGHT,forward)
 	if not source and hits>before:
 		# 整段突进只顿一次，避免每经过一名士兵都打断冲刺。
 		if first:
@@ -779,7 +786,7 @@ func _attack():
 	var heavy:=action in ["heavy","counter"]
 	var last:=_next_beat+1==move_set.beats
 	var power:=_power()
-	var radius:=move_set.reach()+(_range_bonus() if special else build.radius(action)*0.5)
+	var radius:=move_set.reach(_next_beat)+(_range_bonus() if special else build.radius(action)*0.5)
 	if special and hero==Move.Weapon.SERPENT:
 		sound.emit("roar" if last else "voice2")
 	elif _next_beat==0:
@@ -800,6 +807,7 @@ func _attack():
 		return
 	var old:=hits
 	var ordered:Array[Vector2]=[]
+	var limited:=not move_set.hits_all()
 	var limit:=HEAVY_TARGETS if heavy else LIGHT_TARGETS+int(combo==4)
 	for index in (0 if move_set.casts_wave() else units.size()):
 		var u:=units[index]
@@ -820,7 +828,7 @@ func _attack():
 	for entry in ordered:
 		var index:=int(entry.y)
 		var u:=units[index]
-		if not special and index not in _cut:
+		if limited and index not in _cut:
 			if _cut.size()>=limit:
 				continue
 			_cut.append(index)
@@ -846,7 +854,10 @@ func _attack():
 				flight_time=0.85
 		elif move_set.aerial() and last:
 			lift=Move.AIR_LIFT[hero]
-			impulse=(face+d).normalized()*28 if hero==Move.Weapon.SILVER else d*(34 if hero==Move.Weapon.SERPENT else 22)
+			if hero==Move.Weapon.SILVER:
+				impulse=(face+d).normalized()*28 if d.dot(face)>0 else d*28
+			else:
+				impulse=d*(34 if hero==Move.Weapon.SERPENT else 22)
 		elif last and form=="rush":
 			lift=2.6 if heavy else 1.9
 		if u.elite:
@@ -1103,8 +1114,6 @@ func _register_shield(u:Unit)->void:
 func _travel(origin:Vector3,goal:Vector3,radius:float,mover:Unit=null)->Vector3:
 	if origin==goal:
 		return origin
-	if _shield_cells.is_empty():
-		return constrain(goal,radius)
 	var step:=(goal-origin).slide(Vector3.UP)
 	if step.length_squared()>1.0:
 		var parts:=ceili(step.length())
@@ -1112,6 +1121,8 @@ func _travel(origin:Vector3,goal:Vector3,radius:float,mover:Unit=null)->Vector3:
 		for i in parts:
 			p=_travel(p,p+step/parts,radius,mover)
 		return p
+	if _shield_cells.is_empty():
+		return constrain(goal,radius)
 	var cell:=_cell_id(origin)
 	if _shield_cells.has(cell):
 		for shield:Unit in _shield_cells[cell]:
@@ -1293,7 +1304,7 @@ func _officer_travel(u:Unit,from:float,to:float)->void:
 
 func _weapon_beat(u:Unit)->void:
 	var move:=u.technique
-	var reach:=move.reach()
+	var reach:=move.reach(u.beat)
 	var damage:=_officer_power(u)
 	var beat:=u.beat
 	u.beat+=1
@@ -1316,7 +1327,7 @@ func _weapon_beat(u:Unit)->void:
 		_incoming(u,damage,false,special and last)
 	if u.stun>0 or u.hp<=0:
 		return
-	var remaining:=units.size() if special else (HEAVY_TARGETS if move.mode in ["heavy","counter"] else LIGHT_TARGETS+int(move.combo==4))
+	var remaining:=units.size() if move.hits_all() else (HEAVY_TARGETS if move.mode in ["heavy","counter"] else LIGHT_TARGETS+int(move.combo==4))
 	for other in units:
 		if other.hp<=0 or (other.kind==4)==(u.kind==4):
 			continue
@@ -1334,12 +1345,16 @@ func _advance_unit(i:int,u:Unit,dt:float,contact:Squad=null,intercept:=-2):
 	var prior:=u.pose_phase() if u.technique and (u.wind>0 or u.recovery>0) else 1.0
 	if u!=boss or u.dash<=0:
 		u.recovery = maxf(0,u.recovery-dt)
+	var launched:=u.launch>0
 	u.launch = maxf(0,u.launch-dt)
 	if u.style==4 and u.wind<=0 and u.recovery<=0:
 		u.style=0
 	if u.fall > 0 or u.stun > 0:
-		u.pos=_travel(u.pos,u.pos + u.recoil*dt,0.43,u)
-		u.recoil *= exp(-6 * dt)
+		# 对浮空时的衰减速度求积分，避免低帧率下长距离击飞越抛越远。
+		var decay:=exp(-6*dt)
+		var displacement:=u.recoil*((1-decay)/6 if launched else dt)
+		u.pos=_travel(u.pos,u.pos+displacement,0.43,u)
+		u.recoil*=decay
 		u.fall = maxf(0, u.fall - dt)
 		u.stun = maxf(0, u.stun - dt)
 		return

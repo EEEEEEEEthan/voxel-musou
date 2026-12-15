@@ -58,7 +58,7 @@ const AIR_LIGHT:=["凌空燕返","云中月","飞雷扫","穿云"]
 const AIR_HEAVY:=["旋燕连舞","双月斩","撼山","银龙挑"]
 const AIR_BEATS:=[[0.19,0.44,0.74],[0.23,0.49],[0.62],[0.57]]
 const AIR_LIFT:=[2.1,2.25,3.1,2.7]
-const BURST_LIFT:=[2.2,2.8,4.2,3.4]
+const BURST_LIFT:=[2.2,2.8,4.2,5.6]
 const AIR_LAND:=[0.74,0.81,0.62,0.57]
 const BURST_BEATS:=[[0.26,0.48,0.76],[0.38,0.74],[0.30,0.64],[0.26]]
 const MOON_SPAN:=2.5 # 前方 143 度
@@ -66,7 +66,11 @@ const WAVE_RANGE:=13.0
 const WAVE_WIDTH:=2.25
 const WAVE_SPEED:=23.0
 const DASH_END:=0.66
-const DASH_WIDTH:=2.15
+const BURST_CORE:=3.6
+const THRUST_CORE:=2.6
+const DASH_WIDTH:=4.5 # 突进路径的半宽
+const DASH_PUSH:=108.0
+const DASH_FLIGHT:=0.88
 const BURST_DURATION:=[1.80,1.95,1.85,1.55]
 var weapon:int
 var mode:String
@@ -116,7 +120,7 @@ func _init(hero: int, action: String, branch: int, form:=""):
 		"musou":
 			title = BURST[hero]
 			power = [420,478,508,610][hero]
-			radius = [9.8,11.5,10.6,11.0][hero]
+			radius = [9.8,11.5,10.6,20.0][hero]
 			spread = [0.38,cos(MOON_SPAN/2),-1.0,0.87][hero]
 			step=0
 			beats=BURST_BEATS[hero].size()
@@ -143,7 +147,16 @@ func _init(hero: int, action: String, branch: int, form:=""):
 		power*=1.17
 		beats=AIR_BEATS[hero].size() if heavy else 1
 
-func reach()->float:
+func hits_all()->bool:
+	return mode=="musou" or (aerial() and weapon in [Weapon.PAIR,Weapon.SERPENT])
+
+func reach(beat:=-1)->float:
+	# 旋转时按剑身范围结算，落地震波另算，不受地面近战距离上限限制。
+	if aerial() and (beat<0 or beat==beats-1):
+		if weapon==Weapon.PAIR:
+			return 6.0
+		if weapon==Weapon.SERPENT:
+			return 6.5
 	if casts_wave():
 		return WAVE_RANGE
 	if mode=="musou":
@@ -189,7 +202,10 @@ func travel_at(p:float,bonus:=0.0)->float:
 func covers(delta:Vector3,forward:Vector3,beat:int)->bool:
 	var flat:=delta.slide(Vector3.UP)
 	var along:=flat.dot(forward)
+	# 扇面和近身圆是同一击，交叠处只算一次。剑气和突进由路径判定。
 	if mode=="musou":
+		if flat.length_squared()<=BURST_CORE*BURST_CORE:
+			return true
 		if weapon==Weapon.PAIR:
 			# 两侧先后向中线合拢，收势双剑同时剪出。
 			var side:=flat.dot(forward.cross(Vector3.UP))
@@ -199,7 +215,7 @@ func covers(delta:Vector3,forward:Vector3,beat:int)->bool:
 			return along>=0
 		return along>=spread*flat.length()
 	if aerial():
-		return along>=spread*flat.length()
+		return spread<=-1 or flat.length_squared()<=THRUST_CORE*THRUST_CORE or along>=spread*flat.length()
 	return delta.length_squared()<=2.6 or along>=spread*flat.length()
 
 static func burst_height(hero:int,p:float)->float:
@@ -220,11 +236,11 @@ func burst_impulse(beat:int,direction:Vector3,forward:Vector3)->Vector3:
 	var last:=beat==beats-1
 	match weapon:
 		Weapon.PAIR:
-			if last:return (direction+forward).normalized()*39
+			if last:return (direction+forward).normalized()*39 if direction.dot(forward)>0 else direction*39
 			return -(direction-forward*direction.dot(forward))*22
 		Weapon.MOON:return direction*(48.0 if last else 2.0)
 		Weapon.SERPENT:return direction*(68.0 if last else -3.0)
-		Weapon.SILVER:return forward*52.0
+		Weapon.SILVER:return forward*DASH_PUSH
 	return Vector3.ZERO
 
 func burst_lift(beat:int)->float:

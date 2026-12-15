@@ -685,6 +685,13 @@ func _draw_burst(w:Array,k:float)->void:
 	var side:=forward.cross(Vector3.UP)
 	var yaw:=atan2(forward.x,-forward.z)
 	var grow:=1-pow(1-k,3)
+	# 扇面近身的环形剑风与命中圆共用半径。
+	if w[0] in ["musou_left","musou_right","musou_cross","musou_moon","musou_gather","air_thrust"]:
+		var core:=Battle.Move.THRUST_CORE if w[0]=="air_thrust" else Battle.Move.BURST_CORE
+		var near_center:=origin+Vector3.UP*(0.38+k*0.65)
+		var r:=core*(0.5+0.5*grow)
+		_strip(near_center,r,0.42,tint,yaw,TAU,0.23,true)
+		_strip(near_center,r,0.08,white,yaw,TAU,0.23)
 	match w[0]:
 		"musou_left","musou_right","musou_cross":
 			var center:=origin+Vector3.UP*1.25
@@ -727,8 +734,9 @@ func _draw_burst(w:Array,k:float)->void:
 				_vortex(origin,radius*0.8,k,w[4])
 		"musou_dash","air_thrust":
 			var center:=origin+Vector3.UP*0.35
+			var spacing:=Battle.Move.DASH_WIDTH/3 if w[0]=="musou_dash" else 0.49
 			for i in 7:
-				var ray:=center+side*(i-3)*0.49
+				var ray:=center+side*(i-3)*spacing
 				var tip:=ray+forward*grow*(4.8-absi(i-3)*0.46)+Vector3.UP*grow*(3.5 if w[0]=="air_thrust" else 0.75)
 				_blade_line(ray,tip,0.18*(1-k),white if i%2 else tint)
 		"air_spin":
@@ -766,10 +774,15 @@ func _technique_fx()->void:
 	elif sim.action=="musou" and sim.move_set.charges() and p>sim.move_set.beat_time(0) and p<0.78:
 		var side:=sim.face.cross(Vector3.UP)
 		var fade:=1-smoothstep(Battle.Move.DASH_END,0.78,p)
-		for i in 11:
-			var a:=i*TAU/11+9*p
-			var offset:=(side*sin(a)*1.6+Vector3.UP*cos(a)*0.88)
-			_blade_line(at+offset-sim.face*minf(6.0,sim.move_set.travel_at(p)),at+offset*0.55+sim.face*2.4,0.13*fade,Color(PALE if i%3==0 else tint,0.78*fade))
+		var width:=Battle.Move.DASH_WIDTH
+		var tail:=minf(9.0,sim.move_set.travel_at(p))
+		var yaw:=atan2(sim.face.x,-sim.face.z)
+		_strip(at,width,0.72,Color(tint,0.74*fade),yaw-PI/2,PI,0.28,true)
+		_strip(at,width,0.12,Color(PALE,0.85*fade),yaw-PI/2,PI,0.28)
+		for i in 15:
+			var a:=i*TAU/15+9*p
+			var offset:=side*sin(a)*width+Vector3.UP*cos(a)*0.88
+			_blade_line(at+offset-sim.face*tail,at+offset*0.55+sim.face*2.4,0.13*fade,Color(PALE if i%3==0 else tint,0.78*fade))
 
 func _draw_fx(dt: float, menu: bool):
 	_draw_blood(dt)
@@ -826,6 +839,11 @@ func _draw_fx(dt: float, menu: bool):
 				_strip(u.aim+Vector3.UP*0.15,1.0,0.13,tint)
 			elif u.technique and (u.technique.charges() or u.technique.casts_wave()):
 				var width:=Battle.Move.DASH_WIDTH if u.technique.charges() else Battle.Move.WAVE_WIDTH
+				if u.technique.charges():
+					_strip(ring,width,0.13,tint)
+					var end:=ring+u.face*u.technique.reach()
+					end.y=sim.campaign.terrain.height(end)+0.13
+					_strip(end,width,0.13,tint,atan2(u.face.x,-u.face.z)-PI/2,PI)
 				for sign_value:int in [-1,1]:
 					var edge:=ring+u.face.cross(Vector3.UP)*width*sign_value
 					var tip:=edge+u.face*u.technique.reach()
@@ -844,6 +862,10 @@ func _draw_fx(dt: float, menu: bool):
 					reach+=u.drive_distance()*clampf(u.wind/Battle.HEAVY_DRIVE,0,1)
 				if u.technique:
 					span=2*acos(u.technique.spread)
+					if u.technique.mode=="musou" and u.technique.spread>-1:
+						_strip(ring,Battle.Move.BURST_CORE,0.13,tint)
+					elif u.technique.aerial() and u.technique.weapon==Battle.Move.Weapon.SILVER:
+						_strip(ring,Battle.Move.THRUST_CORE,0.13,tint)
 				var angle := atan2(u.face.x,-u.face.z)-span*0.5
 				_strip(ring,reach,0.16,tint,angle,span)
 				_strip(ring,reach*ratio,0.29,Color(tint,0.75),angle,span)
