@@ -63,6 +63,7 @@ func _ready()->void:
 	check(shield.hp>full*0.9 and shield.launch==0 and shield.recoil.is_zero_approx(),"正面盾墙抵挡无双各段")
 	_bursts()
 	_guards(b)
+	_techniques(b)
 	print("破风、击退和亲卫测试，失败 ",failures)
 	await get_tree().process_frame
 	get_tree().current_scene.quit_game(1 if failures else 0)
@@ -154,12 +155,10 @@ func _bursts()->void:
 				copy.restore(foe.snapshot())
 				check(is_equal_approx(copy.launch_height(),foe.launch_height()) and copy.launch_duration==foe.launch_duration,"浮空续战保留时长与高度")
 				resumed=true
-			if hero==3 and b._next_beat==2:
-				check(foe.launch>0,"升龙第二击仍在空中")
 		check(impacts==b.move_set.beats and foe.hp>0,"实时时序吃满无双各段并保留补刀")
 		check(shield.hp>shield_hp*0.9 and shield.launch==0 and shield.recoil.is_zero_approx(),"各武将无双都保留正面盾墙保护")
 		if hero==3:
-			check(foe.launch==0,"银龙下砸落地")
+			check(foe.launch==0,"突进结束后受击士兵落地")
 		peaks.append(peak)
 		pushes.append(final_push)
 		var officer:=Battle.Unit.new(0,b.player+b.face*20,0)
@@ -172,5 +171,92 @@ func _bursts()->void:
 		var beats:=b.move_set.beats
 		b._control(b.duration,Vector3.ZERO,{},{})
 		check(b._next_beat==beats,"低帧率跨越打点不丢失多段结算")
-	check(peaks[3]>peaks[0] and peaks[2]>peaks[1],"升龙与震地具备更高浮空")
+	check(peaks[3]>peaks[0] and peaks[2]>peaks[1],"突进与震地具备更高浮空")
 	check(pushes[2]>pushes[0] and pushes[2]>pushes[3],"震地有最强向外冲击")
+
+func _techniques(b:Battle)->void:
+	var origin:Vector3=b.campaign.terrain.at(0,9)
+	for unit in b.units:
+		unit.hp=0
+	var sounds:Array[String]=[]
+	b.sound.connect(func(event:String):sounds.append(event))
+	for hero in 4:
+		b.hero=hero
+		b.player=origin
+		b.face=Vector3.FORWARD
+		b.speed=Vector3.ZERO
+		b.action="idle"
+		b._control(0.01,Vector3.ZERO,{},{"jump":true})
+		b._control(Battle.JUMP_TIME*0.5,Vector3.ZERO,{},{})
+		check(is_equal_approx(b.air_height,Battle.JUMP_PEAK) and b.air_height>3,"跳跃高度")
+		var foe:=Battle.Unit.new(3,origin+b.face*[3,9,2,8][hero],0)
+		var rear:=Battle.Unit.new(3,origin-b.face,0)
+		var shield:=Battle.Unit.new(1,foe.pos,0)
+		if hero==0:
+			shield.pos=origin+b.face*7
+		shield.braced=true
+		shield.face=-b.face
+		b.units[1]=foe
+		b.units[2]=rear
+		b.units[3]=shield
+		var full:=foe.hp
+		b._start_move("heavy",0)
+		var move:=b.move_set
+		b._control(move.duration*0.17,Vector3.ZERO,{},{})
+		var height:=b.air_height
+		b._control(move.duration*0.20,Vector3.ZERO,{},{})
+		match hero:
+			0:check(foe.hp<full and foe.launch==0 and b.player.z<origin.z,"双剑向前飘，旋转先伤后飞")
+			1:check(b.crescents.size()==1 and foe.hp==full,"第一道剑气尚未飞到远敌")
+			2:check(foe.hp==full and height==b.air_height and b.player==origin,"蛇矛停在空中聚气")
+			3:check(foe.hp==full and b.player.z<origin.z and b.air_height<height,"银枪俯冲未落地")
+		b._control(move.duration*0.17,Vector3.ZERO,{},{})
+		if hero==1:
+			check(b.crescents.size()==2 and b.crescents[0].pos.y<b.crescents[1].pos.y,"双月斩先后斜向下飞行")
+			b.restore(b.snapshot())
+			check(b.crescents.size()==2,"续战保留飞行中的两道剑气")
+			foe=b.units[1]
+			shield=b.units[3]
+			rear=b.units[2]
+		b._control(move.duration*0.46,Vector3.ZERO,{},{})
+		check(foe.hp<full and foe.launch>0 and b.air_height==0,"空中重击结算并落地 %d"%hero)
+		check(shield.braced and shield.launch==0 and shield.hp>Battle.VITALITY[1]*0.9,"正面盾墙抵挡空中重击 %d"%hero)
+		if hero==1:
+			check(is_equal_approx(full-foe.hp,move.power*0.32),"两道剑气各命中一次")
+		if hero==2:
+			check(rear.launch>0,"蛇矛落地震飞身后目标")
+		if hero==3:
+			check(rear.hp==full,"向前挑枪不命中后方")
+		b._control(0.2,Vector3.ZERO,{},{})
+		b.player=origin
+		foe.pos=origin+b.face*8
+		foe.hp=full
+		foe.launch=0
+		rear.hp=full
+		rear.launch=0
+		shield.hp=0
+		var side:=Battle.Unit.new(3,origin+Vector3.RIGHT*4+b.face*3,0)
+		b.units[4]=side
+		sounds.clear()
+		b._start_move("musou",0)
+		b._control(b.duration*0.5,Vector3.ZERO,{},{})
+		if hero==2:
+			check("roar" not in sounds,"张飞收势前不提前怒吼")
+		if hero==3:
+			check(foe.hp<full and b.player.z<origin.z,"银枪沿突进路径逐步命中")
+			b.restore(b.snapshot())
+			foe=b.units[1]
+			rear=b.units[2]
+			side=b.units[4]
+		b._control(b.duration*0.5,Vector3.ZERO,{},{})
+		check(foe.hp<full and foe.launch>0,"无双打到前方目标 %d"%hero)
+		if hero!=2:
+			check(rear.hp==full and rear.launch==0,"定向无双不误伤背后近敌 %d"%hero)
+		match hero:
+			0:check(side.hp<full and side.launch>0,"双剑交错剪开两翼")
+			1:check(side.hp<full and side.launch>0,"关刀横扫前方宽扇面")
+			2:check(sounds.count("roar")==1 and rear.launch>0,"扎矛时怒吼并击飞背后敌人")
+			3:
+				check(foe.hp>0 and side.hp==full,"枪路上只命中一次，不波及侧方")
+				check(is_equal_approx((b.player-origin).dot(b.face),b.move_set.radius),"突进走完整条路径")
+		side.hp=0

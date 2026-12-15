@@ -293,12 +293,18 @@ func burst(mode: String, at: Vector3, dir: Vector3, radius: float):
 		var life := 0.29 if mode == "light" else (0.72 if special else 0.43)
 		waves.append([mode, at, dir, radius, color, 0.0, life])
 	var n := 94 if special or mode=="triumph" else (10 if mode != "spark" else int(radius * 3))
+	if mode in ["musou_left","musou_right","musou_cross"]:
+		n=26
 	for i in n:
 		if shards.size() >= 580:
 			break
 		var v := Vector3(_rng.randf_range(-1,1), _rng.randf_range(0.16,1.2), _rng.randf_range(-1,1))
 		if mode == "spark":
 			v += dir * 0.75
+		elif special and mode!="musou_thunder":
+			v=dir*absf(v.dot(dir))+dir.cross(Vector3.UP)*v.dot(dir.cross(Vector3.UP))+Vector3.UP*v.y
+			if mode=="musou_dash":
+				v=dir+0.23*v
 		v *= _rng.randf_range(4.0, 9.0) if not special else 20
 		shards.append([at, v, _rng.randf_range(0.25, 0.68), color if i % 3 else PALE])
 
@@ -415,6 +421,8 @@ func draw_army(t: float, dt: float, camera: Camera3D, menu := false, end_time :=
 	var horse_dist:=46*46 if high else 26*26
 	var swings:=[0,0,0,0]
 	_lit=0
+	if b.action=="heavy" and b.form=="air" and b.hero==Battle.Move.Weapon.SERPENT and b.progress<0.43:
+		_gather(hero.position+Vector3.UP*1.2,b.progress/0.43,0)
 	var riders:Dictionary={}
 	for group in b.squads:
 		if group.riders and group.charge>=0:
@@ -678,18 +686,32 @@ func _draw_burst(w:Array,k:float)->void:
 	var yaw:=atan2(forward.x,-forward.z)
 	var grow:=1-pow(1-k,3)
 	match w[0]:
-		"musou_pair":
+		"musou_left","musou_right","musou_cross":
+			var center:=origin+Vector3.UP*1.25
+			var cross_cut:bool=w[0]=="musou_cross"
 			for sign_value:int in [-1,1]:
-				var center:=origin+Vector3.UP*(1.3+0.8*k)+side*sign_value*0.6
-				_strip(center,radius*(0.85-0.32*k),0.65,tint,yaw+sign_value*k*5,PI*1.35,0.75)
-				var axis:Vector3=(forward+side*sign_value*0.7).normalized()*radius*grow
-				_blade_line(center-axis,center+axis,0.23*(1-k),white)
-		"musou_moon":
+				if not cross_cut and (w[0]=="musou_left")!=(sign_value<0):
+					continue
+				var start:=center+side*sign_value*2.8
+				var tip:=center+(forward-side*sign_value*0.68).normalized()*radius*(0.78+0.22*grow)
+				if not cross_cut:
+					var angle:=yaw+(-1.18 if sign_value<0 else -0.18)
+					_strip(center,radius*grow,0.89,tint,angle,1.36,0.6,true)
+					continue
+				var width:=(tip-start).cross(Vector3.UP).normalized()*(1-k)
+				var middle:=start.lerp(tip,0.55)
+				for edge in [middle-width,middle+width]:
+					for v in [start,middle,edge,middle,tip,edge]:
+						streak.surface_set_color(Color("49beff",0.1) if v==edge else white)
+						streak.surface_add_vertex(v)
+				_blade_line(start+Vector3.UP*0.06,tip,0.12*(1-k),white)
+		"musou_moon","musou_gather":
+			var span:=Battle.Move.MOON_SPAN if w[0]=="musou_moon" else PI
 			var r:=radius*grow
 			var center:=origin+Vector3.UP*1.2
-			_strip(center,r,1.15,tint,yaw-2.6+k*3.5,5.4,0.65,true)
-			_strip(center,r+0.04,0.13,white,yaw-2.6+k*3.5,5.4,0.65)
-			_strip(center+Vector3.UP*0.5,r*0.85,0.34,tint,yaw-2.9+k*3.5,4.2,0.5)
+			_strip(center,r,1.15,tint,yaw-span/2,span,0.65,true)
+			_strip(center,r+0.04,0.13,white,yaw-span/2,span,0.65)
+			_strip(center+Vector3.UP*0.5,r*0.85,0.34,tint,yaw-span/2,span,0.5)
 		"musou_thunder":
 			var r:=radius*grow
 			var center:=origin+Vector3.UP*0.18
@@ -701,19 +723,54 @@ func _draw_burst(w:Array,k:float)->void:
 				var tip:=center+ray*r
 				tip.y=sim.campaign.terrain.height(tip)+0.1
 				_blade_line(center+ray*r*0.35,tip,0.16*(1-k),tint)
-		"musou_rise":
-			var center:=origin+Vector3.UP*(0.7+k*3.2)
-			for n in 3:
-				_strip(center+Vector3.UP*n*0.8,radius*(0.55-0.25*k),0.32,tint,yaw+k*7+n*2,4.4,0.5)
 			if high:
-				_vortex(origin,radius*0.62,k,w[4])
-		"musou_fall":
-			var center:=origin+Vector3.UP*0.16
-			_strip(center,radius*grow,0.55,tint)
-			for n in 5:
-				var a:=n*TAU/5
-				var start:=center+Vector3(sin(a),6*(1-k),cos(a))*1.4
-				_blade_line(start,center+forward*radius*grow,0.18*(1-k),white)
+				_vortex(origin,radius*0.8,k,w[4])
+		"musou_dash","air_thrust":
+			var center:=origin+Vector3.UP*0.35
+			for i in 7:
+				var ray:=center+side*(i-3)*0.49
+				var tip:=ray+forward*grow*(4.8-absi(i-3)*0.46)+Vector3.UP*grow*(3.5 if w[0]=="air_thrust" else 0.75)
+				_blade_line(ray,tip,0.18*(1-k),white if i%2 else tint)
+		"air_spin":
+			_strip(origin+Vector3.UP,radius*grow,0.37,tint,yaw+k*5,TAU,0.42)
+
+# 弧刃的中心直接取战斗模拟的位置。两道斜切方向相反，弧端收尖。
+func _crescent(wave:Dictionary)->void:
+	var forward:Vector3=wave.face
+	var axis:Vector3=forward.cross(Vector3.UP)+Vector3.UP*0.58*wave.tilt
+	var center:Vector3=wave.pos
+	var tint:=JADE if wave.source<0 or sim.units[wave.source].kind==4 else RED
+	var prev:Vector3
+	var back:Vector3
+	for i in 25:
+		var t:=i/12.0-1
+		var edge:=center+axis*t*Battle.Move.WAVE_WIDTH-forward*t*t*1.6
+		var tail:=edge-forward*1.2*(1-t*t)
+		if i>0:
+			for v in [prev,edge,back,back,edge,tail]:
+				streak.surface_set_color(Color(tint,0.04) if v==tail or v==back else Color(tint,0.95))
+				streak.surface_add_vertex(v)
+			_blade_line(prev,edge,0.09,PALE)
+		prev=edge
+		back=tail
+
+func _technique_fx()->void:
+	for wave in sim.crescents:
+		_crescent(wave)
+	var p:=sim.progress
+	var at:=sim.player+Vector3.UP*(1.15+sim.air_height)
+	var tint:=sim.aura_color()
+	if sim.action=="heavy" and sim.form=="air" and sim.hero==Battle.Move.Weapon.SERPENT and p<0.62:
+		var charge:=smoothstep(0,0.43,p)
+		_strip(at,2.4-1.6*charge,0.14,Color(PALE,charge),p*11,5.2,0.44)
+	elif sim.action=="musou" and sim.move_set.charges() and p>sim.move_set.beat_time(0) and p<0.78:
+		var side:=sim.face.cross(Vector3.UP)
+		var fade:=1-smoothstep(Battle.Move.DASH_END,0.78,p)
+		for i in 11:
+			var a:=i*TAU/11+9*p
+			var offset:=(side*sin(a)*1.6+Vector3.UP*cos(a)*0.88)
+			_blade_line(at+offset-sim.face*minf(6.0,sim.move_set.travel_at(p)),at+offset*0.55+sim.face*2.4,0.13*fade,Color(PALE if i%3==0 else tint,0.78*fade))
+
 func _draw_fx(dt: float, menu: bool):
 	_draw_blood(dt)
 	var j := 0
@@ -746,6 +803,7 @@ func _draw_fx(dt: float, menu: bool):
 			_contact_shadow(boot.to_global(Vector3(0,-0.387,-0.077)),Vector2(0.45,0.45),0.95)
 	else:
 		_strip(sim.player + Vector3.UP * 0.07,0.73,0.048,Color(SUN,0.68))
+	_technique_fx()
 	if sim.wind_shell>0 and sim.result=="":
 		var gust:=1.0-sim.wind_shell/0.56
 		var heading:=sim.speed.slide(Vector3.UP).normalized()
@@ -766,6 +824,13 @@ func _draw_fx(dt: float, menu: bool):
 				tint=Color("ffcd24")
 			if u.weapon==Battle.Move.Weapon.BOW:
 				_strip(u.aim+Vector3.UP*0.15,1.0,0.13,tint)
+			elif u.technique and (u.technique.charges() or u.technique.casts_wave()):
+				var width:=Battle.Move.DASH_WIDTH if u.technique.charges() else Battle.Move.WAVE_WIDTH
+				for sign_value:int in [-1,1]:
+					var edge:=ring+u.face.cross(Vector3.UP)*width*sign_value
+					var tip:=edge+u.face*u.technique.reach()
+					tip.y=sim.campaign.terrain.height(tip)+0.13
+					_blade_line(edge,tip,0.13,tint)
 			elif u.kind == 3 or (u==sim.boss and u.style==1):
 				for i in 7:
 					var p := u.pos + u.face*(1.8+i*1.55)
@@ -791,7 +856,7 @@ func _draw_fx(dt: float, menu: bool):
 		if k >= 1:
 			waves.remove_at(i)
 			continue
-		if String(w[0]).begins_with("musou_"):
+		if String(w[0]).begins_with("musou_") or w[0] in ["air_thrust","air_spin"]:
 			_draw_burst(w,k)
 			continue
 		var r: float = w[3] * (1.0 - pow(1.0-k, 3.0))
